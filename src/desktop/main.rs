@@ -58,6 +58,8 @@ struct App {
     loaded: bool,
     search: String,
     level: Level,
+    solid: bool,
+    opened_solid: bool,
     device: Device,
     format: Option<Format>,
     destination: String,
@@ -192,6 +194,7 @@ impl App {
             return;
         }
         self.format = Some(new);
+        self.solid = false;
         if !new.lz4() && new != Format::Betlog {
             self.device = Device::Auto;
         }
@@ -228,6 +231,7 @@ impl App {
         self.search.clear();
         self.destination = ultrazip::extracted_path(&path).display().to_string();
         self.auth.required = ultrazip::auth::required(&path);
+        self.opened_solid = ultrazip::is_solid_betlog(&path);
         self.archive = Some(path);
         self.start(ctx, Action::List);
     }
@@ -349,9 +353,11 @@ impl App {
         let mut job = Job::new(action, inputs, output);
         job.level = self.level;
         if action == Action::Create {
+            job.solid = self.solid;
             job.device = self.device;
         } else {
             if action != Action::List
+                && !self.opened_solid
                 && self
                     .archive
                     .as_deref()

@@ -35,7 +35,11 @@ impl Packed {
 }
 
 impl Engine {
-    pub fn new(job: &Job, bytes: u64) -> Result<Self> {
+    pub fn new(job: &Job, bytes: u64, solid: bool) -> Result<Self> {
+        ensure!(
+            !solid || job.device != Device::Cuda,
+            "Solid BETLOG uses the CPU. Choose --device auto or --device cpu."
+        );
         #[cfg(ultrazip_ptx)]
         {
             let automatic = job.device == Device::Auto;
@@ -45,6 +49,7 @@ impl Engine {
             // A fast multi-core CPU can finish a medium archive before the
             // driver is ready. Do not trade the default Zstd ratio for LZ4.
             let trial = (automatic
+                && !solid
                 && job.workers <= 4
                 && bytes >= 1024 * MIB as u64
                 && (job.action != Action::Create || job.level == Level::Fast))

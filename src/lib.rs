@@ -8,6 +8,7 @@ mod lz4;
 mod rar;
 mod streams;
 
+pub use betlog::is_solid as is_solid_betlog;
 pub use format::{Format, extracted_path};
 pub use lz4::cuda_device;
 
@@ -28,7 +29,10 @@ use zeroize::Zeroizing;
 
 pub const MIB: usize = 1024 * 1024;
 pub fn betlog_batch_mib() -> usize {
-    (lz4::BLOCK << betlog::batch_log()) / MIB
+    (lz4::BLOCK << betlog::batch_log(0)) / MIB
+}
+pub fn solid_batch_mib() -> usize {
+    (lz4::BLOCK << betlog::batch_log(threads())) / MIB
 }
 const BUFFER: usize = 256 * 1024;
 const MAX_ENTRIES: usize = 1_000_000;
@@ -108,6 +112,8 @@ pub struct Job {
     /// Require a local authenticator profile in addition to the BETLOG password.
     pub authenticator: Option<Zeroizing<String>>,
     pub level: Level,
+    /// Opt in to BETLOG v2's 4 MiB Zstandard groups during creation.
+    pub solid: bool,
     pub workers: usize,
     pub device: Device,
     pub max_bytes: u64,
@@ -144,6 +150,7 @@ impl Job {
             password: Zeroizing::default(),
             authenticator: None,
             level: Level::Balanced,
+            solid: false,
             workers: threads(),
             device: Device::Auto,
             max_bytes: 1024_u64.pow(4),
@@ -185,6 +192,14 @@ impl Job {
         ensure!(
             self.authenticator.is_none() || (format == Format::Betlog && self.secret().is_some()),
             "Authenticator codes require BETLOG and an archive password"
+        );
+        ensure!(
+            !self.solid || (create && format == Format::Betlog),
+            "Solid mode applies to BETLOG creation only"
+        );
+        ensure!(
+            !self.solid || self.device != Device::Cuda,
+            "Solid BETLOG uses the CPU. Choose --device auto or --device cpu."
         );
         ensure!(
             self.device != Device::Cuda

@@ -12,6 +12,14 @@ pub(super) struct Records {
 }
 
 impl Records {
+    pub fn block_size(&self) -> usize {
+        if &self.prefix[..8] == SOLID_MAGIC {
+            SOLID_BLOCK
+        } else {
+            BLOCK
+        }
+    }
+
     pub fn new(job: &Job, prefix: [u8; PREFIX]) -> Result<Self> {
         ensure!(
             job.authenticator.is_none() || prefix[8] == PROTECTED,

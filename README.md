@@ -1,4 +1,4 @@
-# UltraZip 0.5.2
+# UltraZip 0.6.0
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip. See the [performance comparison with 7-Zip and WinRAR](BENCHMARKS.md) for measured speed and archive sizes.
 
@@ -34,6 +34,7 @@ Run these examples from PowerShell in the portable folder. Substitute your paths
 ~~~powershell
 .\ultrazip.exe info
 .\ultrazip.exe create backup.betlog .\Projects -p
+.\ultrazip.exe create sources.betlog .\Projects --solid --level best
 .\ultrazip.exe extract backup.betlog -o .\ProjectsCopy -p
 .\ultrazip.exe create backup.rar .\Photos .\Notes -p
 .\ultrazip.exe list backup.rar -p
@@ -55,7 +56,13 @@ Run these examples from PowerShell in the portable folder. Substitute your paths
 
 ## BETLOG
 
-Choose **.betlog** when you control both ends of a backup. Only UltraZip currently reads this format. Keep a working copy of the app and test your backups. Use ZIP or another standard format for sharing with other tools. The [BETLOG v1 format guide](BETLOG.md) documents every field, encoding and integrity check.
+Choose **.betlog** when you control both ends of a backup. Only UltraZip currently reads this format. Keep a working copy of the app and test your backups. Use ZIP or another standard format for sharing with other tools. The [BETLOG format guide](BETLOG.md) documents both revisions, their encodings and integrity checks.
+
+The default uses format version 1. **Solid mode** in the desktop or **--solid** during creation opts into version 2 and **requires UltraZip 0.6.0 or later to open**. It groups files into 4 MiB blocks so a larger Zstandard dictionary can find repetitions across file boundaries. Try it for source trees, books and mixed backups. The regular mode often wins on numeric logs or identical small blocks. Both support passwords, Authenticator, selective extraction and integrity tests. Readers detect the revision automatically.
+
+Solid mode runs on the CPU. Fast, Balanced and Best use Zstandard levels 1, 5 and 10. The memory window is 4 to 128 MiB, with larger windows available on Windows when both worker count and free RAM allow. A forced CUDA setting with Solid mode is rejected. Run **ultrazip info** for current window sizes.
+
+### Regular BETLOG
 
 - **Fast** uses LZ4 for speed. **Balanced** combines Zstandard with reversible transforms for numeric fields and repeated columns. When a transform achieves less than 8:1 compression, Balanced also tries the original byte order and keeps the smaller result. **Best** spends more time searching for matches and compares additional encodings, including byte deltas. Files share blocks so small files can compress together. Raw storage avoids expanding incompressible payloads, though headers and checksums still take space.
 - The engine divides data into 64 KiB blocks, detects repeated blocks by byte comparison, and compresses and verifies blocks in parallel. Creation uses 4 to 32 MiB of input per batch based on available Windows RAM. Up to two batches overlap reading, processing and writing. Temporary buffers, workers, metadata and key derivation require additional memory. Extraction reads the original window size and writes independent files concurrently. Selected extraction still verifies all blocks.

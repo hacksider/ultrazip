@@ -1,20 +1,20 @@
-# BETLOG format version 1
+# BETLOG file format
 
-This is the on-disk format for UltraZip’s **.betlog** files. It is independent of the application release number. A CPU-only reader can restore archives made on a GPU. The archive contains the header, a directory and a sequence of data records. There is no padding, footer or external index. Unless explicitly noted, integers are unsigned and little-endian.
+This is the on-disk format for UltraZip’s **.betlog** files. Format version 1 is the default. Version 2 is the optional Solid mode introduced in UltraZip 0.6.0. A CPU-only reader can restore archives made on a GPU. The archive contains the header, a directory and a sequence of data records. There is no padding, footer or external index. Unless explicitly noted, integers are unsigned and little-endian.
 
 ## Header
 
 | Offset | Bytes | Meaning |
 | ---: | ---: | --- |
-| 0 | 8 | Magic and format version, hex **42 45 54 4C 4F 47 1A 01** |
+| 0 | 8 | Magic bytes **42 45 54 4C 4F 47 1A** followed by revision **01** or **02** |
 | 8 | 1 | Flags. **0** uses checksums, **1** requires a password, **3** requires a password and an external authenticator profile. |
-| 9 | 1 | Window exponent from 6 through 9. A window holds 2 raised to this exponent blocks. |
+| 9 | 1 | Window exponent from 6 through 9 for version 1 or 6 through 11 for version 2. |
 | 10 | 2 | Reserved, zero |
 | 12 | 16 | Random salt for encrypted archives, otherwise zero |
 | 28 | 16 | Profile identifier for flags 3, otherwise zero |
 | 44 | 4 | Stored directory size, including the checksum or authentication tag |
 
-The reader rejects unknown versions, flags and window sizes. Creation chooses a 4, 8, 16 or 32 MiB window. The reader uses the value in the header even if local RAM availability differs.
+The reader rejects unknown versions, flags and window sizes. Window length in bytes is **65,536 × 2^exponent** for both versions. Divide that by the block size to obtain the maximum number of records in a window. Version 1 uses 64 KiB blocks and a window of 4 to 32 MiB. Version 2 uses 4 MiB blocks and a window of 4 to 128 MiB. The reader uses the value in the header even if local RAM availability differs.
 
 ## Directory
 
@@ -28,11 +28,13 @@ The directory starts with a 4-byte uncompressed length followed by one Zstandard
 | 4 | UTF-8 path length in bytes |
 | variable | Relative UTF-8 path using forward slashes |
 
-Directory entries consume no data. Concatenate the regular files in directory order to form one logical byte stream. Each block holds 65,536 bytes except possibly the last. A block may contain several files. Zero-length files and empty directories need no special data records. Sum all declared sizes with overflow checking before allocating or writing any output.
+Directory entries consume no data. Concatenate the regular files in directory order to form one logical byte stream. Each block is full except possibly the last. A block may contain several files. Zero-length files and empty directories need no special data records. Sum all declared sizes with overflow checking before allocating or writing any output.
 
 ## Data records
 
 For each block, read a 4-byte stored length and that many bytes. After any authenticated decryption, the bytes contain the encoded payload, a one-byte method, then the 8-byte XXH3-64 hash of the decoded block. The final expected block size follows from the directory. Reject truncated or trailing records, invalid layouts, incorrect decoded lengths and inconsistent hashes. Reset the reference table at each window boundary.
+
+Version 1 permits all eight methods. Version 2 permits only **0, 1, 2 and 4** and uses a maximum Zstandard window of 4 MiB. Its header and integrity rules are otherwise identical. Earlier readers reject the new magic.
 
 | Method | Payload and decoding |
 | ---: | --- |

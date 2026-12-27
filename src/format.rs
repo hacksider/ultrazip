@@ -123,7 +123,7 @@ impl Format {
         let mut header = [0; 8];
         let n = File::open(path)?.read(&mut header)?;
         let bytes = &header[..n];
-        if bytes == crate::betlog::MAGIC {
+        if crate::betlog::signature(bytes) {
             Ok(Self::Betlog)
         } else if bytes.starts_with(b"Rar!\x1a\x07") || bytes.starts_with(b"RE~^") {
             Ok(Self::Rar)

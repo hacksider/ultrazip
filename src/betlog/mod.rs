@@ -15,15 +15,32 @@ use std::{
 };
 use xxhash_rust::xxh3::xxh3_64;
 
-pub(crate) const MAGIC: &[u8; 8] = b"BETLOG\x1a\x01";
+const MAGIC: &[u8; 8] = b"BETLOG\x1a\x01";
+const SOLID_MAGIC: &[u8; 8] = b"BETLOG\x1a\x02";
+const SOLID_BLOCK: usize = 4 * MIB;
 const PREFIX: usize = 48;
 const ENCRYPTED: u8 = 1;
 pub(crate) const PROTECTED: u8 = ENCRYPTED | 2;
 const MANIFEST_LIMIT: usize = 128 * MIB;
 
+pub(crate) fn signature(bytes: &[u8]) -> bool {
+    bytes == MAGIC || bytes == SOLID_MAGIC
+}
+
+/// An inexpensive public-header check for the desktop's device chooser.
+pub fn is_solid(path: &Path) -> bool {
+    File::open(path)
+        .and_then(|mut input| {
+            let mut prefix = [0; 8];
+            input.read_exact(&mut prefix)?;
+            Ok(&prefix == SOLID_MAGIC)
+        })
+        .unwrap_or(false)
+}
+
 // The batch size determines the backward-reference window. Store its log
 // in the file so another machine can decode it with a fixed upper bound.
-pub(crate) fn batch_log() -> u8 {
+pub(crate) fn batch_log(solid_workers: usize) -> u8 {
     #[cfg(windows)]
     {
         use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -37,10 +54,14 @@ pub(crate) fn batch_log() -> u8 {
                 0..=511 => 6,
                 512..=2047 => 7,
                 2048..=4095 => 8,
+                16384.. if solid_workers >= 12 => 11,
+                8192.. if solid_workers >= 6 => 10,
                 _ => 9,
             };
         }
     }
+    #[cfg(not(windows))]
+    let _ = solid_workers;
     8
 }
 
@@ -85,7 +106,7 @@ fn write_manifest(job: &Job, sources: &[Source], out: &mut Output, log: u8) -> R
     let mut data = Vec::from((meta.len() as u32).to_le_bytes());
     data.extend(zstd::bulk::compress(&meta, 3)?);
     let mut prefix = [0; PREFIX];
-    prefix[..8].copy_from_slice(MAGIC);
+    prefix[..8].copy_from_slice(if job.solid { SOLID_MAGIC } else { MAGIC });
     prefix[9] = log;
     let overhead = if job.secret().is_some() {
         prefix[8] = ENCRYPTED;
@@ -111,10 +132,11 @@ type Times = Vec<Option<SystemTime>>;
 
 fn read_manifest(out: &mut Contents, input: &mut impl Read) -> Result<(Records, usize, Times)> {
     let prefix: [u8; PREFIX] = number(input)?;
+    let max_log = if &prefix[..8] == SOLID_MAGIC { 11 } else { 9 };
     ensure!(
-        &prefix[..8] == MAGIC
+        signature(&prefix[..8])
             && matches!(prefix[8], 0 | ENCRYPTED | PROTECTED)
-            && (6..=9).contains(&prefix[9])
+            && (6..=max_log).contains(&prefix[9])
             && prefix[10..12] == [0; 2]
             && (prefix[8] == PROTECTED || prefix[28..44] == [0; 16]),
         "Unsupported BETLOG header"
@@ -171,7 +193,8 @@ fn read_manifest(out: &mut Contents, input: &mut impl Read) -> Result<(Records, 
         cursor.position() == meta.len() as u64,
         "Unexpected BETLOG metadata"
     );
-    Ok((records, 1usize << prefix[9], times))
+    let count = (BLOCK << prefix[9]) / records.block_size();
+    Ok((records, count, times))
 }
 
 fn encode_batch(
@@ -182,9 +205,10 @@ fn encode_batch(
     first: u64,
     out: &mut Output,
 ) -> Result<()> {
-    let hashes: Vec<_> = raw.par_chunks(BLOCK).map(xxh3_64).collect();
+    let width = records.block_size();
+    let hashes: Vec<_> = raw.par_chunks(width).map(xxh3_64).collect();
     let count = hashes.len();
-    let block = |i: usize| &raw[i * BLOCK..raw.len().min((i + 1) * BLOCK)];
+    let block = |i: usize| &raw[i * width..raw.len().min((i + 1) * width)];
     let mut seen = HashMap::with_capacity(count);
     let mut repeats = vec![None; count];
     for (i, &hash) in hashes.iter().enumerate() {
@@ -199,6 +223,8 @@ fn encode_batch(
         let chunk = block(i);
         let (kind, mut payload) = if let Some(index) = repeats[i] {
             (codec::REPEAT, (index as u16).to_le_bytes().to_vec())
+        } else if job.solid {
+            codec::solid(chunk, job.level)?
         } else if let Some(gpu) = packed {
             let compressed = gpu.block(i);
             if chunk.iter().all(|&b| b == chunk[0]) {
@@ -255,10 +281,10 @@ fn encode_batch(
 }
 
 pub(super) fn create(job: &Job, sources: &[Source], out: &mut Output) -> Result<()> {
-    let log = batch_log();
+    let log = batch_log(if job.solid { job.workers } else { 0 });
     let records = write_manifest(job, sources, out, log)?;
     let total = job.progress.bytes().1;
-    let mut engine = Engine::new(job, total)?;
+    let mut engine = Engine::new(job, total, job.solid)?;
     let capacity = total.min((BLOCK << log) as u64) as usize;
     if capacity == 0 {
         return Ok(());
@@ -344,7 +370,7 @@ pub(super) fn create(job: &Job, sources: &[Source], out: &mut Output) -> Result<
             || fill(&mut spare),
         );
         packed?;
-        first += used.div_ceil(BLOCK) as u64;
+        first += used.div_ceil(records.block_size()) as u64;
         used = next?;
         std::mem::swap(&mut raw, &mut spare);
     }
@@ -364,6 +390,10 @@ impl Part {
         records.open(id, &mut self.data)?;
         self.hash = take_hash(&mut self.data)?;
         self.kind = self.data.pop().context("Missing BETLOG block type")?;
+        ensure!(
+            records.block_size() == BLOCK || codec::solid_method(self.kind),
+            "Unsupported solid BETLOG method"
+        );
         Ok(())
     }
 
@@ -433,7 +463,7 @@ fn decode_batch(
         .try_for_each(|(part, slot)| part.decode(slot))?;
     engine.observe(
         started.elapsed(),
-        parts.len() * BLOCK,
+        parts.len() * records.block_size(),
         parts.iter().filter(|p| p.kind == codec::LZ4).count() * 4 >= parts.len(),
     );
     Ok(())
@@ -446,7 +476,8 @@ pub(super) fn read(path: &Path, out: &mut Contents) -> Result<()> {
         return Ok(());
     }
     let job = out.job;
-    let mut engine = Engine::new(job, out.declared)?;
+    let width = records.block_size();
+    let mut engine = Engine::new(job, out.declared, width == SOLID_BLOCK)?;
     let mut remaining = out.declared;
     let mut first = 1;
     let mut members = out
@@ -459,7 +490,7 @@ pub(super) fn read(path: &Path, out: &mut Contents) -> Result<()> {
         let total: usize = blocks.iter().map(|b| b.len()).sum();
         let write = |target: &mut dyn Write, mut pos: usize, mut count: usize| -> io::Result<()> {
             while count != 0 {
-                let src = &blocks[pos / BLOCK][pos % BLOCK..];
+                let src = &blocks[pos / width][pos % width..];
                 let n = count.min(src.len());
                 target.write_all(&src[..n])?;
                 count -= n;
@@ -509,7 +540,7 @@ pub(super) fn read(path: &Path, out: &mut Contents) -> Result<()> {
         let mut batch = Vec::with_capacity(count);
         while batch.len() < count && remaining > 0 {
             let len = u32::from_le_bytes(number(&mut input)?) as usize;
-            let size = remaining.min(BLOCK as u64) as usize;
+            let size = remaining.min(width as u64) as usize;
             ensure!(
                 (10..=size.max(2) + 25).contains(&len),
                 "Invalid BETLOG record length"
@@ -547,7 +578,7 @@ pub(super) fn read(path: &Path, out: &mut Contents) -> Result<()> {
         }
         consume(&blocks)
     };
-    let batches = out.declared.div_ceil((BLOCK * count) as u64);
+    let batches = out.declared.div_ceil((width * count) as u64);
     if batches != 0 {
         let mut batch = unpack()?;
         for _ in 1..batches {

@@ -46,6 +46,9 @@ enum Command {
         inputs: Vec<PathBuf>,
         #[arg(long, value_enum, default_value_t)]
         level: Level,
+        /// Use 4 MiB Zstandard groups for BETLOG (CPU, requires UltraZip 0.6.0 or later)
+        #[arg(long)]
+        solid: bool,
     },
     /// Print the archive directory
     #[command(visible_alias = "l")]
@@ -153,15 +156,21 @@ fn main() -> Result<()> {
                 println!("Optional BETLOG authenticator: ultrazip auth setup");
             }
             println!("BETLOG memory window: {} MiB", ultrazip::betlog_batch_mib());
+            println!(
+                "Solid BETLOG: CPU, 4 MiB blocks, {} MiB window",
+                ultrazip::solid_batch_mib()
+            );
             return Ok(());
         }
         Command::Create {
             archive,
             inputs,
             level,
+            solid,
         } => {
             let mut job = Job::new(Action::Create, inputs, Some(archive));
             job.level = level;
+            job.solid = solid;
             job
         }
         Command::List { archive } => Job::new(Action::List, vec![archive], None),

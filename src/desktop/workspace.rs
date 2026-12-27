@@ -252,6 +252,7 @@ impl App {
             if self.extracting {
                 self.archive = None;
                 self.auth.required = None;
+                self.opened_solid = false;
                 self.contents.clear();
                 self.selected.clear();
                 self.loaded = false;
@@ -599,7 +600,20 @@ impl App {
                 .and_then(|p| Format::from_path(p).ok())
                 == Some(Format::Betlog)
         };
-        if betlog {
+        let solid = if create {
+            self.solid
+        } else {
+            self.opened_solid
+        };
+        if betlog && solid {
+            ui.painter().text(
+                pos2(x + w, y + 36.),
+                Align2::RIGHT_CENTER,
+                "CPU · Solid",
+                bold(13.),
+                PURPLE,
+            );
+        } else if betlog {
             let mut menu =
                 ui.new_child(UiBuilder::new().max_rect(rect(x + w - 88., y + 21., 88., 30.)));
             menu.spacing_mut().interact_size.y = 30.;
@@ -660,6 +674,19 @@ impl App {
                 });
             self.change_format(choice);
             top += step;
+            if betlog && self.format() == Format::Betlog {
+                let toggle = ui.put(
+                    rect(x+w-107., top-12., 107., 24.),
+                    Checkbox::new(&mut self.solid, "Solid mode"),
+                ).on_hover_text("Use 4 MiB Zstandard groups on the CPU. Opening these archives requires UltraZip 0.6.0 or later.");
+                if toggle.changed() {
+                    self.device = Device::Auto;
+                    self.reset_status();
+                    if self.solid {
+                        self.status = "Solid archives require UltraZip 0.6.0 or later.".into();
+                    }
+                }
+            }
             label(
                 ui,
                 pos2(x, top),

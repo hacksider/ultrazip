@@ -205,3 +205,82 @@ fn files_cross_batch_boundaries_with_empty_and_selected_members() {
         }
     }
 }
+
+#[test]
+fn solid_groups_span_members_and_windows_and_keep_original_data() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("large");
+    fs::create_dir_all(source.join("empty")).unwrap();
+    let prefix = b"solid header";
+    fs::write(source.join("a"), prefix).unwrap();
+    let group: Vec<u8> = (0..4 * MIB)
+        .map(|i| ((i * 29 + i / 511) % 251) as u8)
+        .collect();
+    let mut raw = group.repeat(9);
+    raw.truncate(raw.len() - prefix.len());
+    raw.extend_from_slice(b"last short record");
+    fs::write(source.join("b"), &raw).unwrap();
+    fs::write(source.join("c"), b"").unwrap();
+    for (level, encrypted) in [
+        (Level::Fast, false),
+        (Level::Balanced, true),
+        (Level::Best, false),
+    ] {
+        let archive = dir.path().join(format!("{level:?}.betlog"));
+        let out = dir.path().join(format!("out-{level:?}"));
+        let mut pack = work(Action::Create, &source, Some(&archive), encrypted);
+        pack.solid = true;
+        pack.level = level;
+        let report = pack.run().unwrap();
+        assert!(!report.cuda);
+        assert!(report.archive_bytes < report.plain_bytes);
+        assert!(ultrazip::is_solid_betlog(&archive));
+        assert_eq!(&fs::read(&archive).unwrap()[..8], b"BETLOG\x1a\x02");
+        let renamed = dir.path().join(format!("{level:?}.unknown"));
+        fs::rename(&archive, &renamed).unwrap();
+        let listing = work(Action::List, &renamed, None, encrypted).run().unwrap();
+        assert_eq!(listing.entries.len(), 5);
+        assert_eq!(listing.plain_bytes, (raw.len() + prefix.len()) as u64);
+        let mut extract = work(Action::Extract, &renamed, Some(&out), encrypted);
+        if encrypted {
+            let mut bad = work(Action::Extract, &renamed, Some(&out), false);
+            bad.password.push_str("different password");
+            assert!(bad.run().is_err() && !out.exists());
+            extract.include.insert("large/b".to_owned());
+        }
+        extract.run().unwrap();
+        assert!(fs::read(out.join("large/b")).unwrap() == raw);
+        assert_eq!(out.join("large/a").exists(), !encrypted);
+        assert_eq!(out.join("large/empty").is_dir(), !encrypted);
+        assert_eq!(out.join("large/c").is_file(), !encrypted);
+    }
+}
+
+#[test]
+fn solid_settings_and_revision_are_validated() {
+    let temp = tempdir().unwrap();
+    let source = temp.path().join("a");
+    fs::write(&source, b"example").unwrap();
+    for (extension, device) in [("rar", Device::Cpu), ("betlog", Device::Cuda)] {
+        let path = temp.path().join(format!("out.{extension}"));
+        let mut job = work(Action::Create, &source, Some(&path), false);
+        job.device = device;
+        job.solid = true;
+        assert!(job.run().is_err());
+        assert!(!path.exists());
+    }
+    let archive = temp.path().join("v2.betlog");
+    let mut job = work(Action::Create, &source, Some(&archive), false);
+    job.solid = true;
+    job.run().unwrap();
+    let mut bad = work(Action::Test, &archive, None, false);
+    bad.device = Device::Cuda;
+    assert!(bad.run().is_err());
+    let original = fs::read(&archive).unwrap();
+    for i in [7, original.len() - 9] {
+        let mut corrupt = original.clone();
+        corrupt[i] = 3; // Unknown revision, or an invalid LZ4 method in a solid group.
+        fs::write(&archive, corrupt).unwrap();
+        assert!(work(Action::Test, &archive, None, false).run().is_err());
+    }
+}

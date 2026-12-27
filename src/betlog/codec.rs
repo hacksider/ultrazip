@@ -33,11 +33,12 @@ fn zstd_encode(bytes: &[u8], level: i32) -> io::Result<Vec<u8>> {
 fn zstd_decode(bytes: &[u8], limit: usize) -> io::Result<Vec<u8>> {
     DECODER.with_borrow_mut(|slot| {
         if slot.is_none() {
-            let mut decoder = zstd::bulk::Decompressor::new()?;
-            decoder.window_log_max(18)?;
-            *slot = Some(decoder);
+            *slot = Some(zstd::bulk::Decompressor::new()?);
         }
-        slot.as_mut().unwrap().decompress(bytes, limit)
+        // Parallel workers can see the short final block before a full one.
+        let decoder = slot.as_mut().unwrap();
+        decoder.window_log_max(if limit > 256 * 1024 { 22 } else { 18 })?;
+        decoder.decompress(bytes, limit)
     })
 }
 
@@ -140,6 +141,24 @@ fn rows(input: &[u8], n: usize) -> Result<Vec<u8>> {
         *pos += 1;
     }
     Ok(result)
+}
+
+pub fn solid_method(kind: u8) -> bool {
+    matches!(kind, STORE | RUN | REPEAT | ZSTD)
+}
+
+// Larger groups can find matches that cross 64 KiB boundaries. Do not
+// classify a whole group using only a few samples of a heterogeneous file.
+pub fn solid(raw: &[u8], level: Level) -> Result<(u8, Vec<u8>)> {
+    if raw.iter().all(|&b| b == raw[0]) {
+        return Ok((RUN, vec![raw[0]]));
+    }
+    let packed = zstd_encode(raw, level.choose(1, 5, 10) as i32)?;
+    if packed.len() < raw.len() {
+        Ok((ZSTD, packed))
+    } else {
+        Ok((STORE, copy_payload(raw)))
+    }
 }
 
 pub fn encode(raw: &[u8], level: Level) -> Result<(u8, Vec<u8>)> {

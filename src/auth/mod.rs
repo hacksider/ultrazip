@@ -72,7 +72,7 @@ pub fn current() -> Result<Option<ProfileId>> {
 pub fn required(path: &Path) -> Option<ProfileId> {
     let mut header = [0; 44];
     File::open(path).ok()?.read_exact(&mut header).ok()?;
-    if &header[..8] == crate::betlog::MAGIC && header[8] == crate::betlog::PROTECTED {
+    if crate::betlog::signature(&header[..8]) && header[8] == crate::betlog::PROTECTED {
         Some(ProfileId(header[28..44].try_into().ok()?))
     } else {
         None

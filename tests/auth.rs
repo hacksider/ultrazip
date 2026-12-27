@@ -100,6 +100,32 @@ fn isolated_windows_profile_round_trip() {
     ];
     exec(&create, "test-password\n", false);
     exec(&create, &input(), true);
+    exec(
+        &[
+            "create",
+            "solid.betlog",
+            "file",
+            "--solid",
+            "--authenticator",
+            "--password-stdin",
+        ],
+        &input(),
+        true,
+    );
+    assert_eq!(
+        auth::required(&root.join("solid.betlog")),
+        Some(enrollment.id())
+    );
+    exec(
+        &[
+            "test",
+            "solid.betlog",
+            "--authenticator",
+            "--password-stdin",
+        ],
+        &input(),
+        true,
+    );
     assert_eq!(
         auth::required(root.join("archive.betlog").as_path()),
         Some(enrollment.id())
