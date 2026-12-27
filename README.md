@@ -1,4 +1,4 @@
-# UltraZip 0.3.0
+# UltraZip 0.3.1
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip. See the [performance comparison with 7-Zip and WinRAR](BENCHMARKS.md) for measured speed and archive sizes.
 
@@ -91,3 +91,11 @@ For independent compatibility checks, install Python 3.10+, WinRAR and 7-Zip, th
 Use **python tools/package.py** for the portable ZIP. With Inno Setup 6 installed, **python tools/package.py --installer** also builds the Windows installer and verifies installation, file hashes, the installed CLI and removal in a temporary directory. Results in **dist/** include a SHA-256 checksum file. The package names and Windows resources follow the Cargo version.
 
 Start a new app at **0.1.0**. Give each commit its own version. Run **python tools/version.py feature** or **python tools/version.py patch**, then **python tools/version.py check --against HEAD** before committing. The feature digit rolls from 9 to 0 and increments the major number. Feature releases reset the patch number.
+
+### GitHub builds
+
+Open **Actions → Windows installer → Run workflow** to download a build from the run’s **Artifacts** section. Leave **Publish** unchecked for a build without a public release. To publish an eligible release, run on the default branch with **Publish** checked.
+
+The [workflow](.github/workflows/windows.yml) checks first-parent application versions on pushes to main. At 23:45 Manila time each day, it compares the latest version on the default branch with published versions. A newer version gets a tagged release after formatting, Clippy, tests and installer verification pass. The release includes the setup EXE, portable ZIP and SHA-256 checksums. Unchanged versions and days with a release already published are skipped. Changes after the cutoff carry over. The workflow creates no commits. It needs GitHub Actions enabled and write access to repository contents for the publish job.
+
+Run **python tools/test_release.py** to test versioning and the daily release rules. After committing, run **python tools/release.py** locally to validate the full app history without publishing.
