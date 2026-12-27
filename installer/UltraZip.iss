@@ -48,6 +48,7 @@ Source: "{#BundleDir}\BETLOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\BENCHMARKS.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\THIRD_PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\SHA256SUMS.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BundleDir}\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "{#BundleDir}\benchmarks\*.csv"; DestDir: "{app}\benchmarks"; Flags: ignoreversion
 
 [Icons]

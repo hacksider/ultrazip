@@ -1,4 +1,6 @@
-# UltraZip 0.6.0
+# UltraZip 0.6.1
+
+<img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip. See the [performance comparison with 7-Zip and WinRAR](BENCHMARKS.md) for measured speed and archive sizes.
 

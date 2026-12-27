@@ -85,11 +85,11 @@ impl App {
         line(ui, 0., 78., w);
         ui.painter().image(
             self.logo.as_ref().unwrap().id(),
-            rect(30., 20., 38., 38.),
+            rect(25., 13., 52., 52.),
             rect(0., 0., 1., 1.),
             WHITE,
         );
-        label(ui, pos2(79., 38.), "UltraZip", bold(25.), INK);
+        label(ui, pos2(83., 38.), "UltraZip", bold(25.), INK);
         for (i, (icon, title)) in [
             (glyph::FILE_PLUS, "Create"),
             (glyph::FOLDER_OPEN, "Extract"),

@@ -1,6 +1,6 @@
 [package]
 name = "ultrazip"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 rust-version = "1.93"
 description = "Fast desktop and command-line archive manager"
@@ -57,6 +57,7 @@ zstd = { version = "0.14", features = ["zstdmt"] }
 
 [build-dependencies]
 cc = "1"
+image = { version = "0.25.10", default-features = false, features = ["ico", "png"] }
 sha2 = "0.11"
 winresource = "0.1"
 

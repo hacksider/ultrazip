@@ -103,6 +103,10 @@ def main():
     for source in (binaries / "ultrazip-desktop.exe", binaries / "ultrazip.exe",
                    ROOT / "README.md", ROOT / "BETLOG.md", ROOT / "BENCHMARKS.md"):
         files.append(Path(shutil.copy2(source, folder)))
+    assets = folder / "assets"
+    assets.mkdir(exist_ok=True)
+    for source in (ROOT / "assets/ultrazip.png", ROOT / "assets/README.md", out / "ultrazip.ico"):
+        files.append(Path(shutil.copy2(source, assets)))
     results = folder / "benchmarks"
     results.mkdir(exist_ok=True)
     for source in sorted((ROOT / "benchmarks").glob("*.csv")):
@@ -123,7 +127,7 @@ def main():
     subprocess.run([folder / "ultrazip.exe", "test", archive], check=True)
     outputs = [archive]
     if args.installer:
-        setup = build_installer(folder, version, out / "ultrazip.ico")
+        setup = build_installer(folder, version, assets / "ultrazip.ico")
         smoke_test(setup, files, folder, version)
         outputs.append(setup)
     checksums = folder.parent / f"{name}-SHA256SUMS.txt"

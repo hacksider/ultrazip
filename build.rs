@@ -1,36 +1,54 @@
 use sha2::{Digest, Sha256};
 use std::{env, path::PathBuf, process::Command};
-#[path = "src/icon.rs"]
-mod icon;
-
-fn windows_icon() -> PathBuf {
-    use icon::SIZE;
-    let mut ico = vec![0, 0, 1, 0, 1, 0, SIZE as u8, SIZE as u8, 0, 0, 1, 0, 32, 0];
-    let bytes = (4 * SIZE * SIZE) as u32;
-    for field in [
-        40 + bytes + bytes / 32,
-        22,
-        40,
-        SIZE as u32,
-        2 * SIZE as u32,
-        0x00200001,
-        0,
-        bytes,
-        0,
-        0,
-        0,
-        0,
-    ] {
-        ico.extend(field.to_le_bytes());
-    }
-    for row in icon::pixels().as_chunks::<{ 4 * SIZE }>().0.iter().rev() {
-        for pixel in row.as_chunks::<4>().0 {
-            ico.extend([pixel[2], pixel[1], pixel[0], pixel[3]]);
+// Generate all Windows and egui icon sizes from one transparent master.
+fn application_icon() -> PathBuf {
+    use image::{
+        ExtendedColorType, RgbaImage,
+        codecs::ico::{IcoEncoder, IcoFrame},
+        imageops::{FilterType, resize},
+    };
+    let dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let path = dir.join("ultrazip.ico");
+    let mut source = image::open("assets/ultrazip.png")
+        .expect("read UltraZip logo")
+        .into_rgba8();
+    assert_eq!(
+        source.width(),
+        source.height(),
+        "The app icon must be square"
+    );
+    // Filter in premultiplied alpha to avoid dark edges on the taskbar.
+    for p in source.pixels_mut() {
+        let a = u16::from(p[3]);
+        for c in &mut p.0[..3] {
+            *c = ((u16::from(*c) * a + 127) / 255) as u8;
         }
     }
-    ico.resize(ico.len() + bytes as usize / 32, 0);
-    let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("ultrazip.ico");
-    std::fs::write(&path, ico).unwrap();
+    let mut frames = Vec::new();
+    for size in [16, 20, 24, 32, 40, 48, 64, 96, 128, 256] {
+        let mut pixels: RgbaImage = resize(&source, size, size, FilterType::Lanczos3);
+        for p in pixels.pixels_mut() {
+            let a = u32::from(p[3]);
+            for c in &mut p.0[..3] {
+                *c = (u32::from(*c) * 255 + a / 2)
+                    .checked_div(a)
+                    .unwrap_or(0)
+                    .min(255) as u8;
+            }
+        }
+        if size == 128 {
+            std::fs::write(dir.join("ultrazip.rgba"), pixels.as_raw()).expect("write desktop logo");
+        }
+        frames.push(
+            IcoFrame::as_png(pixels.as_raw(), size, size, ExtendedColorType::Rgba8)
+                .expect("encode application icon"),
+        );
+    }
+    let mut bytes = Vec::new();
+    IcoEncoder::new(&mut bytes)
+        .encode_images(&frames)
+        .expect("build Windows icon");
+    std::fs::write(&path, bytes).expect("write Windows icon");
     path
 }
 
@@ -41,10 +59,11 @@ fn main() {
     println!("cargo:rerun-if-env-changed=ULTRAZIP_REBUILD_PTX");
     println!("cargo:rerun-if-env-changed=CUDA_PATH");
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=src/icon.rs");
+    println!("cargo:rerun-if-changed=assets/ultrazip.png");
+    let icon = application_icon();
     if env::var_os("CARGO_CFG_WINDOWS").is_some() {
         winresource::WindowsResource::new()
-            .set_icon(windows_icon().to_str().unwrap())
+            .set_icon(icon.to_str().unwrap())
             .set("ProductName", "UltraZip")
             .set("FileDescription", "UltraZip archive manager")
             .compile()
