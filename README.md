@@ -1,4 +1,4 @@
-# UltraZip 0.7.4
+# UltraZip 0.7.5
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -209,8 +209,10 @@ Start a new app at **0.1.0**. Give each commit its own version. Run **python too
 
 ### GitHub builds
 
-Open **Actions → Windows installer → Run workflow** to download a build from the run’s **Artifacts** section. Leave **Publish** unchecked for a build without a public release. To publish an eligible release, run on the default branch with **Publish** checked.
+Open **Actions → Windows installer → Run workflow** to build on demand. Once the build passes, use the download link in the run summary or open **Artifacts**. Extract the downloaded ZIP to get the installer. Leave **Publish** unchecked for a build without a public release. To publish an eligible release, run on the default branch with **Publish** checked.
 
-The [workflow](https://github.com/hacksider/ultrazip/blob/main/.github/workflows/windows.yml) checks first-parent application versions on pushes to main. At 23:45 Manila time each day, it compares the latest version on the default branch with published versions. A newer version gets a tagged release after formatting, Clippy, tests and installer verification pass. The release includes the setup EXE, portable ZIP, sample BETLOG guide and SHA-256 checksums. Unchanged versions and days with a release already published are skipped. Changes after the cutoff carry over. The workflow creates no commits. It needs GitHub Actions enabled and write access to repository contents for the publish job.
+The [workflow](https://github.com/hacksider/ultrazip/blob/main/.github/workflows/windows.yml) checks first-parent application versions on pushes to main. [GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) is scheduled to check every 24 hours at **23:45 Manila time** (15:45 UTC). It compares the latest version on the default branch with published versions. A newer version gets a tagged release after formatting, Clippy, tests and installer verification pass. The release includes the setup EXE, portable ZIP, sample BETLOG guide and SHA-256 checksums.
+
+The scheduled job skips the build if the version is unchanged or a release has already been published in the current 24-hour window. Each window begins at 23:45, so a build finishing after midnight still belongs to the previous evening. Changes after the cutoff carry over to the next run. GitHub can delay scheduled starts. The workflow creates no commits. It needs GitHub Actions enabled and write access to repository contents for the publish job.
 
 Run **python tools/test_release.py** to test versioning and the daily release rules. After committing, run **python tools/release.py** locally to validate the full app history without publishing.

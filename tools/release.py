@@ -7,6 +7,8 @@ import subprocess
 from version import ROOT, current, parts, verify_increment, version_in
 
 MANILA = timezone(timedelta(hours=8))
+# Keep this in sync with windows.yml. A late build can finish after midnight.
+DAILY_CUTOFF = timedelta(hours=23, minutes=45)
 
 
 def tracked_versions():
@@ -37,8 +39,13 @@ def validate(history):
     return previous
 
 
+def release_window(when):
+    """Group publications by the most recent scheduled start, in Manila."""
+    return (when.astimezone(MANILA) - DAILY_CUTOFF).date()
+
+
 def should_publish(value, releases, now):
-    today = now.astimezone(MANILA).date()
+    window = release_window(now)
     for release in releases:
         tag = release["tagName"]
         if not tag.startswith("v") or release["isPrerelease"]:
@@ -54,30 +61,40 @@ def should_publish(value, releases, now):
         if published >= parts(value):
             return False
         when = datetime.fromisoformat(release["publishedAt"].replace("Z", "+00:00"))
-        if when.astimezone(MANILA).date() == today:
+        if release_window(when) >= window:
             return False
     return True
+
+
+def plan(value, env, now):
+    manual = env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    requested = env.get("GITHUB_EVENT_NAME") == "schedule" or (manual and env.get("PUBLISH") == "true")
+    if not requested:
+        return manual, False
+    if env["GITHUB_REF"] != "refs/heads/" + env["DEFAULT_BRANCH"]:
+        raise ValueError("Publish only from the default branch")
+    releases = json.loads(subprocess.check_output([
+        "gh", "release", "list", "--repo", env["GITHUB_REPOSITORY"], "--limit", "100",
+        "--json", "tagName,isDraft,isPrerelease,publishedAt",
+    ]))
+    publish = should_publish(value, releases, now)
+    return manual or publish, publish
 
 
 def main():
     value = current()
     if validate(tracked_versions()) != value:
         raise ValueError("The checked-out version must match the committed version")
-    event = os.getenv("GITHUB_EVENT_NAME")
-    manual = event == "workflow_dispatch"
-    requested = event == "schedule" or (manual and os.getenv("PUBLISH") == "true")
-    publish = False
-    if requested:
-        if os.environ["GITHUB_REF"] != "refs/heads/" + os.environ["DEFAULT_BRANCH"]:
-            raise ValueError("Publish only from the default branch")
-        releases = json.loads(subprocess.check_output([
-            "gh", "release", "list", "--repo", os.environ["GITHUB_REPOSITORY"], "--limit", "100",
-            "--json", "tagName,isDraft,isPrerelease,publishedAt",
-        ]))
-        publish = should_publish(value, releases, datetime.now(timezone.utc))
-    outputs = [f"version={value}", f"build={str(manual or publish).lower()}",
+    build, publish = plan(value, os.environ, datetime.now(timezone.utc))
+    outputs = [f"version={value}", f"build={str(build).lower()}",
                f"publish={str(publish).lower()}"]
     print("\n".join(outputs))
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        action = ("Build and publish" if publish else "Build installer only" if build else
+                  "No new release due" if os.getenv("GITHUB_EVENT_NAME") == "schedule" else
+                  "Commit versions validated")
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as writer:
+            print(f"### UltraZip {value}\n\n{action}.", file=writer)
     if os.getenv("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as writer:
             print("\n".join(outputs), file=writer)
