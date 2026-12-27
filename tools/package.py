@@ -57,23 +57,40 @@ def build_installer(folder, version, icon):
 
 
 def smoke_test(setup, files, folder, version):
-    # A separate AppId suppresses normal registration and shortcuts. Test
-    # both installer and uninstaller in a fresh, disposable directory.
-    with tempfile.TemporaryDirectory(dir=ROOT / "target", prefix="setup test ") as temp:
-        dest = Path(temp) / "UltraZip"
-        flags = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
-        subprocess.run([setup, *flags, "/SP-", "/NOICONS", "/ULTRAZIPTEST=1", f"/DIR={dest}"],
-                       check=True, timeout=120)
-        installed = dest / "ultrazip.exe"
-        for file in files:
-            if digest(dest / file.relative_to(folder)) != digest(file):
-                raise RuntimeError(f"Installed file differs from portable copy: {file.name}")
-        if subprocess.check_output([installed, "--version"], text=True).strip() != "ultrazip " + version:
-            raise RuntimeError("Unexpected installed version")
-        subprocess.run([dest / "unins000.exe", *flags], check=True, timeout=120)
-        if any((dest / p.relative_to(folder)).exists() for p in files):
-            raise RuntimeError("Uninstaller left application files behind")
-        print("Install, file hashes, CLI version and uninstall verified")
+    # Test mode scopes the Windows classes to a unique temporary suffix.
+    # Never change real .betlog defaults, program registration or shortcuts.
+    from windows_associations import Registration
+
+    flags = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ULTRAZIPTEST=1"]
+    for scenario in ("clean", "existing", "reassigned"):
+        with tempfile.TemporaryDirectory(dir=ROOT / "target", prefix="setup test ") as temp:
+            reg = Registration(temp)
+            dest = reg.directory
+            try:
+                if scenario == "existing":
+                    reg.simulate_customization()
+                try:
+                    subprocess.run([setup, *flags, "/SP-", "/NOICONS", f"/DIR={dest}"],
+                                   check=True, timeout=120)
+                    installed = dest / "ultrazip.exe"
+                    for file in files:
+                        if digest(dest / file.relative_to(folder)) != digest(file):
+                            raise RuntimeError(f"Installed file differs from portable copy: {file.name}")
+                    if subprocess.check_output([installed, "--version"], text=True).strip() != "ultrazip " + version:
+                        raise RuntimeError("Unexpected installed version")
+                    reg.check_installed(custom=scenario == "existing")
+                    if scenario == "reassigned":
+                        reg.simulate_customization()
+                finally:
+                    uninstall = dest / "unins000.exe"
+                    if uninstall.is_file():
+                        subprocess.run([uninstall, *flags], check=True, timeout=120)
+                reg.check_removed(custom=scenario != "clean")
+                if any((dest / p.relative_to(folder)).exists() for p in files):
+                    raise RuntimeError("Uninstaller left application files behind")
+                print(f"Install, file hashes, CLI version, file association ({scenario}) and uninstall verified")
+            finally:
+                reg.cleanup()
 
 
 def main():

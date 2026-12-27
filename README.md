@@ -1,4 +1,4 @@
-# UltraZip 0.6.1
+# UltraZip 0.7.0
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -6,7 +6,9 @@ UltraZip is a native Rust desktop app and command-line tool for Windows x64. Bot
 
 ## Desktop
 
-For Windows x64, run the versioned **-setup.exe** to install UltraZip for your account. It adds a Start menu entry and offers a desktop shortcut. You can remove it from Installed apps. The portable ZIP contains the same programs. Extract it and open **ultrazip-desktop.exe**. Both packages are unsigned and leave file associations and PATH unchanged.
+For Windows x64, run the versioned **-setup.exe** to install UltraZip for your account. It adds a Start menu entry and offers a desktop shortcut. You can remove it from Installed apps. The portable ZIP contains the same programs. Extract it and open **ultrazip-desktop.exe**. Both packages are unsigned and leave PATH unchanged.
+
+The installer registers the [infinity droplet](assets/ultrazip.png) as the [Windows Explorer file icon](https://learn.microsoft.com/en-us/windows/win32/shell/how-to-assign-a-custom-icon-to-a-file-type) for **.betlog** and adds UltraZip to **Open with**. If the extension has no handler, double-clicking opens the archive in UltraZip. An existing app choice or custom icon takes precedence. Uninstall removes UltraZip’s registration and preserves later changes. The portable build makes no file associations. Both bundles include **assets/ultrazip.ico**.
 
 - **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt ZIP, RAR, 7z or BETLOG.
 - **Extract** — Drop an archive onto the window or press **Ctrl+O**. For encrypted names, enter the password and press Enter. For encrypted contents, enter the password before testing or extracting.
@@ -142,7 +144,7 @@ For independent compatibility checks, install Python 3.10+, WinRAR and 7-Zip, th
 
 ### Windows packages
 
-Use **python tools/package.py** for the portable ZIP. With Inno Setup 6 installed, **python tools/package.py --installer** also builds the Windows installer and verifies installation, file hashes, the installed CLI and removal in a temporary directory. Results in **dist/** include a SHA-256 checksum file. The package names and Windows resources follow the Cargo version.
+Use **python tools/package.py** for the portable ZIP. With Inno Setup 6 installed, **python tools/package.py --installer** also builds the Windows installer and verifies installation, file hashes, the installed CLI and removal in temporary directories. It checks Windows Shell icon and open-command registration using disposable extensions, including existing and reassigned defaults. Results in **dist/** include a SHA-256 checksum file. The package names and Windows resources follow the Cargo version.
 
 Start a new app at **0.1.0**. Give each commit its own version. Run **python tools/version.py feature** or **python tools/version.py patch**, then **python tools/version.py check --against HEAD** before committing. The feature digit rolls from 9 to 0 and increments the major number. Feature releases reset the patch number.
 
