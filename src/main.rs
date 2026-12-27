@@ -1,7 +1,10 @@
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
-use std::{io, path::PathBuf};
-use ultrazip::{Action, Device, Format, Job, Level, MIB};
+use std::{
+    io::{self, IsTerminal},
+    path::PathBuf,
+};
+use ultrazip::{Action, Device, Format, Job, Level, MIB, auth};
 use zeroize::Zeroizing;
 
 #[derive(Parser)]
@@ -16,9 +19,12 @@ struct Args {
     /// Prompt for a password without echoing it
     #[arg(short, long, global = true, conflicts_with = "password_stdin")]
     password: bool,
-    /// Read a single password line from standard input
+    /// Read a password line from stdin, followed by a code line with --authenticator
     #[arg(long, global = true)]
     password_stdin: bool,
+    /// Use a local authenticator code as well as the BETLOG password
+    #[arg(long, global = true)]
+    authenticator: bool,
     /// Number of worker threads (defaults to available logical cores)
     #[arg(short = 'j', long, global = true)]
     threads: Option<usize>,
@@ -59,11 +65,75 @@ enum Command {
     },
     /// Show hardware and supported archive formats
     Info,
+    /// Manage Windows authenticator profiles for BETLOG
+    Auth {
+        #[command(subcommand)]
+        operation: AuthCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum AuthCommand {
+    /// Enroll a new authenticator and show its recovery key once
+    Setup,
+    /// Import a saved recovery key and confirm the authenticator
+    Restore,
+    /// Show the active profile name without revealing secrets
+    Status,
+}
+
+fn manage_auth(operation: AuthCommand) -> Result<()> {
+    let current = auth::current()?;
+    if matches!(operation, AuthCommand::Status) {
+        match current {
+            Some(id) => println!("Active authenticator profile: {}", id.label()),
+            None => println!("No authenticator profile. Run ultrazip auth setup."),
+        }
+        return Ok(());
+    }
+    ensure!(
+        io::stdin().is_terminal() && io::stderr().is_terminal(),
+        "Run enrollment in a private interactive terminal or use the desktop app"
+    );
+    let enrollment = if matches!(operation, AuthCommand::Restore) {
+        let key = Zeroizing::new(rpassword::prompt_password("Recovery key: ")?);
+        auth::Enrollment::recover(&key)?
+    } else {
+        let new = auth::Enrollment::generate()?;
+        eprintln!("Save this recovery key offline, separately from your archive and password.");
+        eprintln!("You will need it if you lose this PC or your authenticator.");
+        eprintln!("{}", new.recovery_key().as_str());
+        ensure!(
+            rpassword::prompt_password("Type SAVED when you have stored it: ")? == "SAVED",
+            "Enrollment cancelled"
+        );
+        new
+    };
+    eprintln!("In Google Authenticator or another TOTP app, add a time-based key.");
+    eprintln!("Account: UltraZip {}", enrollment.id().label());
+    eprintln!("Setup key: {}", enrollment.manual_key().as_str());
+    let code = Zeroizing::new(rpassword::prompt_password("Six-digit code: ")?);
+    enrollment.install(&code)?;
+    eprintln!(
+        "Enabled {}. Clear the terminal scrollback to remove the displayed keys.",
+        enrollment.id().label()
+    );
+    Ok(())
+}
+
+fn secret_line() -> Result<Zeroizing<String>> {
+    let mut line = Zeroizing::new(String::new());
+    io::stdin().read_line(&mut line)?;
+    while line.ends_with(['\r', '\n']) {
+        line.pop();
+    }
+    Ok(line)
 }
 
 fn main() -> Result<()> {
     let args = Args::parse();
     let mut job = match args.command {
+        Command::Auth { operation } => return manage_auth(operation),
         Command::Info => {
             println!(
                 "UltraZip {} · {} logical CPU threads",
@@ -79,6 +149,9 @@ fn main() -> Result<()> {
                 Format::ALL.map(Format::suffix).join(", ")
             );
             println!("Password protection: RAR, ZIP, 7z, BETLOG");
+            if cfg!(windows) {
+                println!("Optional BETLOG authenticator: ultrazip auth setup");
+            }
             println!("BETLOG memory window: {} MiB", ultrazip::betlog_batch_mib());
             return Ok(());
         }
@@ -122,15 +195,27 @@ fn main() -> Result<()> {
             ensure!(confirm == job.password, "The passwords did not match");
         }
     } else if args.password_stdin {
-        io::stdin().read_line(&mut job.password)?;
-        while job.password.ends_with(['\r', '\n']) {
-            job.password.pop();
-        }
+        job.password = secret_line()?;
     }
     ensure!(
         !(args.password || args.password_stdin) || !job.password.is_empty(),
         "Password must not be empty"
     );
+    if args.authenticator {
+        ensure!(
+            !job.password.is_empty(),
+            "Use -p or --password-stdin with --authenticator"
+        );
+        let code = if args.password_stdin {
+            secret_line()?
+        } else {
+            Zeroizing::new(rpassword::prompt_password(
+                "Six-digit authenticator code: ",
+            )?)
+        };
+        ensure!(!code.is_empty(), "Missing authenticator code");
+        job.authenticator = Some(code);
+    }
     let selected = !job.include.is_empty();
     let report = job.run()?;
     if action == Action::List {

@@ -18,6 +18,7 @@ use xxhash_rust::xxh3::xxh3_64;
 pub(crate) const MAGIC: &[u8; 8] = b"BETLOG\x1a\x01";
 const PREFIX: usize = 48;
 const ENCRYPTED: u8 = 1;
+pub(crate) const PROTECTED: u8 = ENCRYPTED | 2;
 const MANIFEST_LIMIT: usize = 128 * MIB;
 
 // The batch size determines the backward-reference window. Store its log
@@ -88,6 +89,11 @@ fn write_manifest(job: &Job, sources: &[Source], out: &mut Output, log: u8) -> R
     prefix[9] = log;
     let overhead = if job.secret().is_some() {
         prefix[8] = ENCRYPTED;
+        if job.authenticator.is_some() {
+            let id = auth::current()?.context("Set up an authenticator profile first")?;
+            prefix[8] = PROTECTED;
+            prefix[28..44].copy_from_slice(&id.0);
+        }
         getrandom::fill(&mut prefix[12..28]).context("Cannot generate archive salt")?;
         16
     } else {
@@ -107,13 +113,13 @@ fn read_manifest(out: &mut Contents, input: &mut impl Read) -> Result<(Records, 
     let prefix: [u8; PREFIX] = number(input)?;
     ensure!(
         &prefix[..8] == MAGIC
-            && prefix[8] <= ENCRYPTED
+            && matches!(prefix[8], 0 | ENCRYPTED | PROTECTED)
             && (6..=9).contains(&prefix[9])
             && prefix[10..12] == [0; 2]
-            && prefix[28..44] == [0; 16],
+            && (prefix[8] == PROTECTED || prefix[28..44] == [0; 16]),
         "Unsupported BETLOG header"
     );
-    let encrypted = prefix[8] == ENCRYPTED;
+    let encrypted = prefix[8] & ENCRYPTED != 0;
     let count = u32::from_le_bytes(prefix[44..].try_into()?) as usize;
     ensure!(
         (12..=MANIFEST_LIMIT + MIB).contains(&count),

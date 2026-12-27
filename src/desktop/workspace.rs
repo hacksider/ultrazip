@@ -251,6 +251,7 @@ impl App {
             self.visible = false;
             if self.extracting {
                 self.archive = None;
+                self.auth.required = None;
                 self.contents.clear();
                 self.selected.clear();
                 self.loaded = false;
@@ -718,13 +719,33 @@ impl App {
         } else {
             "Optional"
         };
-        ui.painter().text(
-            pos2(x + w, top),
-            Align2::RIGHT_CENTER,
-            description,
-            FontId::proportional(12.5),
-            SOFT,
-        );
+        if cfg!(windows) && ((create && betlog) || (!create && self.auth.required.is_some())) {
+            let enabled = !create || self.auth.enabled;
+            if button(
+                ui,
+                rect(x + w - 161., top - 13., 161., 26.),
+                glyph::LOCK_KEY,
+                if enabled {
+                    "Authenticator on"
+                } else {
+                    "Authenticator…"
+                },
+                if enabled { Tone::Soft } else { Tone::Plain },
+            )
+            .on_hover_text("Manage the optional six-digit code and recovery key")
+            .clicked()
+            {
+                self.manage_authenticator();
+            }
+        } else {
+            ui.painter().text(
+                pos2(x + w, top),
+                Align2::RIGHT_CENTER,
+                description,
+                FontId::proportional(12.5),
+                SOFT,
+            );
+        }
         if possible {
             let area = rect(x, top + 17., w, 40.);
             let response = field(

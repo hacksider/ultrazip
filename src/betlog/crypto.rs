@@ -13,12 +13,28 @@ pub(super) struct Records {
 
 impl Records {
     pub fn new(job: &Job, prefix: [u8; PREFIX]) -> Result<Self> {
+        ensure!(
+            job.authenticator.is_none() || prefix[8] == PROTECTED,
+            "This BETLOG archive does not use an authenticator"
+        );
         let cipher = if prefix[8] & ENCRYPTED != 0 {
             let password = job.secret().context("Password required to open BETLOG")?;
             let mut key = Zeroizing::new([0_u8; 32]);
             let params =
                 Params::new(64 * 1024, 3, 4, Some(32)).map_err(|e| anyhow::anyhow!("{e}"))?;
-            Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+            let external;
+            let derivation = if prefix[8] == PROTECTED {
+                let profile = auth::ProfileId(prefix[28..44].try_into()?);
+                let code = job.authenticator.as_ref().with_context(|| {
+                    format!("Authenticator code required for {}. Use --authenticator with your password.", profile.label())
+                })?;
+                external = auth::unlock(profile, code)?;
+                Argon2::new_with_secret(&external, Algorithm::Argon2id, Version::V0x13, params)
+                    .map_err(|_| anyhow::anyhow!("Cannot use the authenticator key"))?
+            } else {
+                Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+            };
+            derivation
                 .hash_password_into(password.as_bytes(), &prefix[12..28], key.as_mut())
                 .map_err(|e| anyhow::anyhow!("Key derivation failed: {e}"))?;
             Some(Box::new(Aes256Gcm::new((&*key).into())))

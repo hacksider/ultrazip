@@ -1,4 +1,4 @@
-# UltraZip 0.4.0
+# UltraZip 0.5.0
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip. See the [performance comparison with 7-Zip and WinRAR](BENCHMARKS.md) for measured speed and archive sizes.
 
@@ -17,7 +17,7 @@ Dropping one recognized archive into an empty window opens it. To put an existin
 
 | Archive or stream | Create, list, test and extract | Password support |
 | --- | --- | --- |
-| BETLOG | UltraZip’s own .betlog format, with parallel blocks, duplicate detection and specialized encodings for logs and numbers. | AES-256-GCM protects names and data |
+| BETLOG | UltraZip’s own .betlog format, with parallel blocks, duplicate detection and specialized encodings for logs and numbers. | AES-256-GCM protects names and data. Optional local Authenticator profile. |
 | RAR | Writes RAR 5. Reads modern and legacy RAR, including solid archives and split sets opened from the first part. | Encrypts names and data |
 | ZIP | Deflate with ZIP64 for large entries. Reads ZIP-based containers such as JAR, APK, EPUB and CBZ. | Writes AES-256. Reads AES and traditional ZipCrypto. ZIP names stay visible. |
 | 7z | LZMA2 with independent groups | Encrypts names and data |
@@ -48,7 +48,7 @@ Run these examples from PowerShell in the portable folder. Substitute your paths
 ~~~
 
 - Commands have short aliases **a**, **l**, **t**, and **x**. Use **--help** on a command for its options.
-- **-p** prompts without echo. **--password-stdin** reads one line from a pipe. There is no argument for a literal password. Use the original password to decrypt. UltraZip cannot recover a forgotten password.
+- **-p** prompts without echo. **--password-stdin** reads one line from a pipe, plus a second line for the code when using **--authenticator**. There is no argument for a literal password or code. Use the original password to decrypt. UltraZip cannot recover a forgotten password.
 - **--include** accepts exact, case-sensitive paths from **list**, including explicit directory entries. Directories include their descendants. Some codecs must still decode other entries to reach the selected data.
 - **--level** accepts **fast**, **balanced** (default), and **best**. These are effort presets. The smallest result depends on the data. TAR stores files. CAB and LZ4 each use a fixed setting.
 - The command returns a nonzero status on failure. An asterisk in a listing marks encrypted contents. Listing visible metadata does not verify a password.
@@ -61,6 +61,25 @@ Choose **.betlog** when you control both ends of a backup. Only UltraZip current
 - The engine divides data into 64 KiB blocks, detects repeated blocks by byte comparison, and compresses and verifies blocks in parallel. Creation uses 4 to 32 MiB of input per batch based on available Windows RAM. Temporary buffers, workers, metadata and key derivation require additional memory. Extraction reads the original window size and writes independent files concurrently. Selected extraction still verifies all blocks.
 - **--device cpu** works on every supported PC. **--device cuda** shares compression and decompression between the CPU and an NVIDIA GPU for eligible LZ4 blocks. **Auto** tries CUDA for inputs of at least 256 MiB and otherwise uses the CPU. Files can move between CPU and CUDA machines. Transfers and driver startup can outweigh any gain. Device choice can change compressed size.
 - Without a password, XXH3 checksums detect accidental corruption. With a password, [Argon2id](https://www.rfc-editor.org/rfc/rfc9106.html) derives a per-archive key using a fresh random salt, 64 MiB, three passes and four lanes. [AES-256-GCM](https://docs.rs/aes-gcm/0.10.3/aes_gcm/) authenticates the directory, header and numbered blocks. Encryption and decryption run in parallel on the CPU with AES hardware acceleration where available. The GPU handles compression work only. Encrypted archives still reveal approximate size and block lengths.
+
+### Optional Google Authenticator support on Windows
+
+1. Choose **BETLOG** in Create and select **Authenticator…** beside Password. Choose **Set up Authenticator**. Pair Google Authenticator or another [TOTP app](https://datatracker.ietf.org/doc/html/rfc6238) using the QR code or manual setup key.
+2. **Save the separate recovery key offline** before confirming the six-digit code. It is shown once. Anyone holding it can restore the profile, including the phone setup key. Keep it separate from the password and archive. If you copy it, consider clipboard history and syncing.
+3. With **Authenticator on**, set the archive password and create the backup. Supply the password and current code when opening, testing or extracting it. The code changes every 30 seconds. Keep both clocks in sync. The verifier accepts one adjacent time step on either side.
+4. On another PC or after losing your phone, select **Authenticator → Restore from a recovery key**, enter the recovery key, pair a phone if necessary and verify its code. Restoring makes that profile the default for new archives. Earlier profiles remain available for existing archives.
+
+~~~powershell
+.\ultrazip.exe auth setup
+.\ultrazip.exe auth status
+.\ultrazip.exe create private.betlog .\Documents -p --authenticator
+.\ultrazip.exe list private.betlog -p --authenticator
+.\ultrazip.exe test private.betlog -p --authenticator
+.\ultrazip.exe extract private.betlog -o .\Restored -p --authenticator
+.\ultrazip.exe auth restore
+~~~
+
+Run setup or restore in a private interactive terminal. The setup key appears in the terminal. A profile stores a random 32-byte secret and a separate TOTP seed in **%LOCALAPPDATA%\UltraZip\Keys**, protected by [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata). Uninstall leaves profiles in place. A public profile ID in the archive selects the matching key. The code gates the app’s local access to the secret, which Argon2id uses alongside your password. This works offline. It cannot defend against software controlling your Windows account, and a code can be used again during its validity window. The archive alone lacks the extra key. Losing the profile or phone without a recovery key can permanently lock you out, even with the password. The recovery key cannot replace a lost password.
 
 ## Performance
 
@@ -82,7 +101,7 @@ The engine detects the logical CPU count. **-j** sets the worker budget. Individ
 
 ## Build and verify
 
-The repository pins Rust 1.98.1. Windows builds require the MSVC C++ build tools and Windows SDK. The Windows binaries link the C runtime statically. Builds include the LZ4 CUDA kernel as PTX for compute capability 7.5 or later. A matching NVIDIA driver is required at runtime only for GPU compression. The compiler uses the checked-in PTX when the kernel source matches its recorded hash. To recompile it locally, set **ULTRAZIP_REBUILD_PTX=1** and put **nvcc** on PATH.
+The repository pins Rust 1.98.1. Windows builds require the MSVC C++ build tools and Windows SDK. The Windows binaries link the C runtime statically. Builds include the LZ4 CUDA kernels as PTX for compute capability 7.5 or later. A matching NVIDIA driver is required at runtime only for GPU processing. The compiler uses the checked-in PTX when the kernel source matches its recorded hash. To recompile it locally, set **ULTRAZIP_REBUILD_PTX=1** and put **nvcc** on PATH.
 
 ~~~powershell
 cargo build --release --locked

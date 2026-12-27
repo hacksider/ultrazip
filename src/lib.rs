@@ -1,3 +1,4 @@
+pub mod auth;
 mod betlog;
 mod cabinet;
 mod containers;
@@ -104,6 +105,8 @@ pub struct Job {
     pub inputs: Vec<PathBuf>,
     pub output: Option<PathBuf>,
     pub password: Zeroizing<String>,
+    /// Require a local authenticator profile in addition to the BETLOG password.
+    pub authenticator: Option<Zeroizing<String>>,
     pub level: Level,
     pub workers: usize,
     pub device: Device,
@@ -139,6 +142,7 @@ impl Job {
             inputs,
             output,
             password: Zeroizing::default(),
+            authenticator: None,
             level: Level::Balanced,
             workers: threads(),
             device: Device::Auto,
@@ -177,6 +181,10 @@ impl Job {
         ensure!(
             self.secret().is_none() || format.supports_password(),
             "Password protection is available for ZIP, 7z, RAR and BETLOG"
+        );
+        ensure!(
+            self.authenticator.is_none() || (format == Format::Betlog && self.secret().is_some()),
+            "Authenticator codes require BETLOG and an archive password"
         );
         ensure!(
             self.device != Device::Cuda

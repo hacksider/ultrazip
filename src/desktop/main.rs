@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod authenticator;
 #[path = "../icon.rs"]
 mod icon;
 mod ui;
@@ -62,6 +63,7 @@ struct App {
     destination: String,
     password: Zeroizing<String>,
     confirmation: Option<Zeroizing<String>>,
+    auth: authenticator::Settings,
     mismatch: bool,
     visible: bool,
     status: String,
@@ -181,6 +183,10 @@ impl App {
             return;
         }
         self.reset_status();
+        if self.auth.enabled && new != Format::Betlog {
+            self.fail("Turn off Authenticator before switching to a different format.");
+            return;
+        }
         if !new.supports_password() && !self.password.is_empty() {
             self.fail("Clear the password first to switch to a format without encryption.");
             return;
@@ -221,6 +227,7 @@ impl App {
         self.loaded = false;
         self.search.clear();
         self.destination = ultrazip::extracted_path(&path).display().to_string();
+        self.auth.required = ultrazip::auth::required(&path);
         self.archive = Some(path);
         self.start(ctx, Action::List);
     }
@@ -323,6 +330,15 @@ impl App {
         } else {
             None
         };
+        let protected = if action == Action::Create {
+            self.auth.enabled
+        } else {
+            self.auth.required.is_some()
+        };
+        if protected && self.password.is_empty() {
+            self.fail("Enter the archive password first, then confirm your authenticator code.");
+            return;
+        }
         if action == Action::Create && !self.password.is_empty() && self.confirmation.is_none() {
             self.visible = false;
             self.mismatch = false;
@@ -350,6 +366,15 @@ impl App {
         }
         job.password = self.password.clone();
         self.visible = false;
+        if protected {
+            self.challenge(ctx, job);
+        } else {
+            self.submit(ctx, job);
+        }
+    }
+
+    fn submit(&mut self, ctx: &Context, job: Job) {
+        let action = job.action;
         let (tx, rx) = mpsc::channel();
         let repaint = ctx.clone();
         let progress = job.progress.clone();
@@ -444,7 +469,7 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.poll(ctx);
-        if self.running.is_none() && self.confirmation.is_none() {
+        if self.running.is_none() && self.confirmation.is_none() && !self.auth.open() {
             let paths: Vec<_> = ctx.input(|i| {
                 i.raw
                     .dropped_files
@@ -465,14 +490,15 @@ impl eframe::App for App {
             .show(ctx, |ui| {
                 let full = ui.max_rect();
                 let mut workspace = ui.new_child(UiBuilder::new().max_rect(full));
-                if self.running.is_some() {
+                if self.running.is_some() || self.auth.open() || self.confirmation.is_some() {
                     workspace.disable();
                 }
                 self.workspace(&mut workspace, full);
                 self.footer(ui, full);
             });
         self.confirm_password(ctx);
-        for id in ["password", "confirm-password"] {
+        self.auth_dialog(ctx);
+        for id in ["password", "confirm-password", "auth-code", "auth-recovery"] {
             if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, Id::new(id)) {
                 state.clear_undoer();
             }
