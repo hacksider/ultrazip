@@ -1,5 +1,6 @@
 use super::*;
 use anyhow::bail;
+use std::cell::RefCell;
 
 pub const STORE: u8 = 0;
 pub const RUN: u8 = 1;
@@ -9,6 +10,40 @@ const ZSTD: u8 = 4;
 const COLUMNS: u8 = 5;
 const DELTA: u8 = 6;
 const NUMBERS: u8 = 7;
+
+// Avoid allocating and initializing a new Zstandard context for each
+// independent 64 KiB block. Rayon's workers live for a single archive job.
+thread_local! {
+    static ENCODER: RefCell<Option<(i32, zstd::bulk::Compressor<'static>)>> = const { RefCell::new(None) };
+    static DECODER: RefCell<Option<zstd::bulk::Decompressor<'static>>> = const { RefCell::new(None) };
+}
+
+fn zstd_encode(bytes: &[u8], level: i32) -> io::Result<Vec<u8>> {
+    ENCODER.with_borrow_mut(|slot| {
+        if slot.as_ref().is_none_or(|(effort, _)| *effort != level) {
+            *slot = Some((level, zstd::bulk::Compressor::new(level)?));
+        }
+        slot.as_mut().unwrap().1.compress(bytes)
+    })
+}
+
+fn zstd_decode(bytes: &[u8], limit: usize) -> io::Result<Vec<u8>> {
+    DECODER.with_borrow_mut(|slot| {
+        if slot.is_none() {
+            let mut decoder = zstd::bulk::Decompressor::new()?;
+            decoder.window_log_max(18)?;
+            *slot = Some(decoder);
+        }
+        slot.as_mut().unwrap().decompress(bytes, limit)
+    })
+}
+
+pub fn copy_payload(bytes: &[u8]) -> Vec<u8> {
+    // Leave space for method ID, XXH3 hash and a possible AES-GCM tag.
+    let mut data = Vec::with_capacity(bytes.len() + 25);
+    data.extend_from_slice(bytes);
+    data
+}
 
 // Sample repeated pairs before attempting dictionary compression. The
 // decision only changes the encoding, never which bytes are preserved.
@@ -109,7 +144,7 @@ pub fn encode(raw: &[u8], level: Level) -> Result<(u8, Vec<u8>)> {
         return Ok((RUN, vec![raw[0]]));
     }
     if raw.len() < 16 || (level != Level::Best && likely_random(raw)) {
-        return Ok((STORE, raw.to_vec()));
+        return Ok((STORE, copy_payload(raw)));
     }
     let mut best = (STORE, Vec::new());
     let mut offer = |kind, data: Vec<u8>| {
@@ -123,7 +158,7 @@ pub fn encode(raw: &[u8], level: Level) -> Result<(u8, Vec<u8>)> {
         let effort = if level == Level::Best { 10 } else { 1 };
         let numbers = numbers::encode(raw);
         if let Some(data) = &numbers {
-            offer(NUMBERS, zstd::bulk::compress(data, effort)?);
+            offer(NUMBERS, zstd_encode(data, effort)?);
         }
         let packed = if numbers.is_none() || level == Level::Best {
             columns(raw)
@@ -131,10 +166,10 @@ pub fn encode(raw: &[u8], level: Level) -> Result<(u8, Vec<u8>)> {
             None
         };
         if let Some(data) = &packed {
-            offer(COLUMNS, zstd::bulk::compress(data, effort)?);
+            offer(COLUMNS, zstd_encode(data, effort)?);
         }
         if (packed.is_none() && numbers.is_none()) || level == Level::Best {
-            offer(ZSTD, zstd::bulk::compress(raw, effort)?);
+            offer(ZSTD, zstd_encode(raw, effort)?);
         }
         if level == Level::Best {
             let delta: Vec<_> = raw
@@ -148,12 +183,12 @@ pub fn encode(raw: &[u8], level: Level) -> Result<(u8, Vec<u8>)> {
                     }
                 })
                 .collect();
-            offer(DELTA, zstd::bulk::compress(&delta, effort)?);
+            offer(DELTA, zstd_encode(&delta, effort)?);
             offer(LZ4, lz4_flex::block::compress(raw));
         }
     }
     if best.0 == STORE {
-        best.1 = raw.to_vec();
+        best.1 = copy_payload(raw);
     }
     Ok(best)
 }
@@ -169,9 +204,7 @@ pub fn decode(kind: u8, data: &[u8], n: usize) -> Result<Vec<u8>> {
                 COLUMNS => n * 2 + 4,
                 _ => n,
             };
-            let mut decoder = zstd::bulk::Decompressor::new()?;
-            decoder.window_log_max(18)?;
-            let mut result = decoder.decompress(data, limit)?;
+            let mut result = zstd_decode(data, limit)?;
             if kind == COLUMNS {
                 return rows(&result, n);
             }

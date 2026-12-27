@@ -1,4 +1,4 @@
-# UltraZip 0.5.0
+# UltraZip 0.5.1
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip. See the [performance comparison with 7-Zip and WinRAR](BENCHMARKS.md) for measured speed and archive sizes.
 
@@ -58,8 +58,9 @@ Run these examples from PowerShell in the portable folder. Substitute your paths
 Choose **.betlog** when you control both ends of a backup. Only UltraZip currently reads this format. Keep a working copy of the app and test your backups. Use ZIP or another standard format for sharing with other tools.
 
 - **Fast** uses LZ4 for speed. **Balanced** combines Zstandard with reversible transforms for numeric fields and repeated columns. **Best** tries additional encodings and keeps the smallest candidate for each block. Files share blocks so small files can compress together. Raw storage avoids expanding incompressible payloads, though headers and checksums still take space.
-- The engine divides data into 64 KiB blocks, detects repeated blocks by byte comparison, and compresses and verifies blocks in parallel. Creation uses 4 to 32 MiB of input per batch based on available Windows RAM. Temporary buffers, workers, metadata and key derivation require additional memory. Extraction reads the original window size and writes independent files concurrently. Selected extraction still verifies all blocks.
-- **--device cpu** works on every supported PC. **--device cuda** shares compression and decompression between the CPU and an NVIDIA GPU for eligible LZ4 blocks. **Auto** tries CUDA for inputs of at least 256 MiB and otherwise uses the CPU. Files can move between CPU and CUDA machines. Transfers and driver startup can outweigh any gain. Device choice can change compressed size.
+- The engine divides data into 64 KiB blocks, detects repeated blocks by byte comparison, and compresses and verifies blocks in parallel. Creation uses 4 to 32 MiB of input per batch based on available Windows RAM. Up to two batches overlap reading, processing and writing. Temporary buffers, workers, metadata and key derivation require additional memory. Extraction reads the original window size and writes independent files concurrently. Selected extraction still verifies all blocks.
+- **--device cpu** works on every supported PC. **--device cuda** shares compression and decompression between the CPU and an NVIDIA GPU for eligible LZ4 blocks. Files can move between CPU and CUDA machines. Transfers and driver startup can outweigh any gain. Device choice can change compressed size.
+- **Auto** considers CUDA for Fast creation and LZ4-heavy decoding with at most four workers and at least 1 GiB of data. It times the first CPU batch. On a sufficiently slow job it tries a hybrid batch, then continues with CUDA only if the measured speedup can cover startup. Balanced and Best creation use the CPU in Auto mode to preserve their encodings.
 - Without a password, XXH3 checksums detect accidental corruption. With a password, [Argon2id](https://www.rfc-editor.org/rfc/rfc9106.html) derives a per-archive key using a fresh random salt, 64 MiB, three passes and four lanes. [AES-256-GCM](https://docs.rs/aes-gcm/0.10.3/aes_gcm/) authenticates the directory, header and numbered blocks. Encryption and decryption run in parallel on the CPU with AES hardware acceleration where available. The GPU handles compression work only. Encrypted archives still reveal approximate size and block lengths.
 
 ### Optional Google Authenticator support on Windows
@@ -82,6 +83,19 @@ Choose **.betlog** when you control both ends of a backup. Only UltraZip current
 Run setup or restore in a private interactive terminal. The setup key appears in the terminal. A profile stores a random 32-byte secret and a separate TOTP seed in **%LOCALAPPDATA%\UltraZip\Keys**, protected by [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata). Uninstall leaves profiles in place. A public profile ID in the archive selects the matching key. The code gates the app’s local access to the secret, which Argon2id uses alongside your password. This works offline. It cannot defend against software controlling your Windows account, and a code can be used again during its validity window. The archive alone lacks the extra key. Losing the profile or phone without a recovery key can permanently lock you out, even with the password. The recovery key cannot replace a lost password.
 
 ## Performance
+
+### BETLOG speed before and after optimization
+
+These are median wall times on a Core i7-13700K using all 24 logical CPU threads. Five alternating trials used the same 256 MiB file of mixed synthetic data. Each run includes startup, disk I/O and, when enabled, password processing. All extractions matched the input SHA-256. Archive sizes were the same across the two versions. [Raw timings and sizes](benchmarks/optimization.csv) include Fast and Balanced.
+
+| Balanced mode | 0.5.0 create | 0.5.1 create | 0.5.0 extract | 0.5.1 extract |
+| --- | ---: | ---: | ---: | ---: |
+| Plain | 292 ms | 204 ms | 289 ms | 244 ms |
+| Password | 444 ms | 329 ms | 431 ms | 337 ms |
+
+Run **python tools/benchmark_betlog.py --runs 5 --devices cpu --compare-with path/to/older/ultrazip.exe** to compare two releases. Omit **--devices cpu** to also measure CUDA when available. The script uses a disposable password and records actual CPU or CUDA usage.
+
+### Hardware and codec settings
 
 The engine detects the logical CPU count. **-j** sets the worker budget. Individual codecs may use fewer workers or their own I/O and helper threads. ZIP uses parallel compression groups and independent file readers. RAR uses the Rust [rars](https://docs.rs/rars/0.13.6/rars/) encoder and decoder, with the expensive filter search reserved for Best. 7z, XZ and Zstandard limit concurrent memory-heavy work. Use **TAR.ZST** for fast general backups and **ZIP** for wide compatibility.
 

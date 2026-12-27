@@ -267,7 +267,7 @@ impl<'a> Contents<'a> {
         &self,
         raw: &str,
         modified: Option<std::time::SystemTime>,
-    ) -> io::Result<Box<dyn Write>> {
+    ) -> io::Result<Box<dyn Write + Send>> {
         let name = checked_name(raw, false).map_err(io::Error::other)?;
         let inner = if let Some(root) = self.root.filter(|_| self.job.selected(&name)) {
             let path = root.join(name);

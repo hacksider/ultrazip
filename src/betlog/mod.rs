@@ -206,14 +206,14 @@ fn encode_batch(
             } else if job.level == Level::Best {
                 let cpu = codec::encode(chunk, job.level)?;
                 if !compressed.is_empty() && compressed.len() < cpu.1.len() {
-                    (codec::LZ4, compressed.to_vec())
+                    (codec::LZ4, codec::copy_payload(compressed))
                 } else {
                     cpu
                 }
             } else if compressed.is_empty() {
-                (codec::STORE, chunk.to_vec())
+                (codec::STORE, codec::copy_payload(chunk))
             } else {
-                (codec::LZ4, compressed.to_vec())
+                (codec::LZ4, codec::copy_payload(compressed))
             }
         } else {
             codec::encode(chunk, job.level)?
@@ -225,6 +225,7 @@ fn encode_batch(
     };
     // While CUDA processes a contiguous prefix, the CPU compresses and
     // authenticates the remaining blocks. Only the final writes are ordered.
+    let started = Instant::now();
     let split = engine.share(count, job.workers);
     let (packed, tail) = rayon::join(
         || engine.compress(job, &raw[..(split * BLOCK).min(raw.len())]),
@@ -241,6 +242,11 @@ fn encode_batch(
         .into_par_iter()
         .map(|i| encode(i, packed.as_ref()))
         .collect::<Result<Vec<_>>>()?;
+    engine.observe(
+        started.elapsed(),
+        raw.len(),
+        repeats.iter().filter(|r| r.is_none()).count() * 2 >= count,
+    );
     for payload in head.into_iter().chain(tail) {
         out.write_all(&(payload.len() as u32).to_le_bytes())?;
         out.write_all(&payload)?;
@@ -257,21 +263,20 @@ pub(super) fn create(job: &Job, sources: &[Source], out: &mut Output) -> Result<
     if capacity == 0 {
         return Ok(());
     }
-    let mut raw = vec![0; capacity];
     let mut files = sources.iter().filter(|s| s.size() > 0).peekable();
     let mut offset = 0;
-    let mut first = 1;
-    while files.peek().is_some() {
+    let mut continued = None;
+    let mut fill = |raw: &mut [u8]| -> Result<usize> {
         // Read disjoint file ranges directly into the batch. Files may span
         // batches and short files share blocks without any alignment padding.
         let mut slices = Vec::new();
-        let mut spare = raw.as_mut_slice();
+        let mut spare = raw;
         while !spare.is_empty()
             && let Some(&source) = files.peek()
         {
             let n = (source.size() - offset).min(spare.len() as u64) as usize;
             let (dest, next) = spare.split_at_mut(n);
-            slices.push((source, offset, dest));
+            slices.push((source, offset, dest, continued.take()));
             spare = next;
             offset += n as u64;
             if offset == source.size() {
@@ -280,27 +285,70 @@ pub(super) fn create(job: &Job, sources: &[Source], out: &mut Output) -> Result<
             }
         }
         let used = capacity - spare.len();
-        slices
-            .into_par_iter()
-            .try_for_each(|(source, offset, dest)| -> Result<()> {
-                job.progress.check()?;
+        let read = |source: &Source,
+                    offset,
+                    dest: &mut [u8],
+                    handle: Option<File>|
+         -> Result<Option<File>> {
+            job.progress.check()?;
+            let mut file = if let Some(file) = handle {
+                file
+            } else {
                 let mut file = File::open(&source.path)?;
                 if offset != 0 {
                     file.seek(SeekFrom::Start(offset))?;
                 }
-                for chunk in dest.chunks_mut(MIB) {
-                    job.progress.check()?;
-                    file.read_exact(chunk)?;
-                    job.progress.done.fetch_add(chunk.len() as u64, Relaxed);
-                }
-                if offset + dest.len() as u64 == source.size() {
-                    ensure!(file.read(&mut [0])? == 0, "File changed during compression");
-                }
-                Ok(())
-            })?;
-        encode_batch(job, &mut engine, &records, &raw[..used], first, out)?;
+                file
+            };
+            for chunk in dest.chunks_mut(MIB) {
+                job.progress.check()?;
+                file.read_exact(chunk)?;
+                job.progress.done.fetch_add(chunk.len() as u64, Relaxed);
+            }
+            if offset + dest.len() as u64 == source.size() {
+                ensure!(file.read(&mut [0])? == 0, "File changed during compression");
+                Ok(None)
+            } else {
+                Ok(Some(file))
+            }
+        };
+        // Only the first file can be a continuation from the previous
+        // batch. Only the last one can continue into the next batch.
+        continued = slices
+            .into_par_iter()
+            .map(|(source, offset, dest, handle)| read(source, offset, dest, handle))
+            .collect::<Result<Vec<_>>>()?
+            .pop()
+            .flatten();
+        Ok(used)
+    };
+    let mut raw = vec![0; capacity];
+    let mut spare = if total > capacity as u64 {
+        vec![0; capacity]
+    } else {
+        Vec::new()
+    };
+    let mut first = 1;
+    let mut left = total;
+    let mut used = fill(&mut raw)?;
+    while used > 0 {
+        left -= used as u64;
+        if left == 0 {
+            encode_batch(job, &mut engine, &records, &raw[..used], first, out)?;
+            break;
+        }
+        // The next batch can be read while the pool compresses and seals
+        // this one. No unbounded queue can form behind a slow output disk.
+        let (packed, next) = rayon::join(
+            || encode_batch(job, &mut engine, &records, &raw[..used], first, out),
+            || fill(&mut spare),
+        );
+        packed?;
         first += used.div_ceil(BLOCK) as u64;
+        used = next?;
+        std::mem::swap(&mut raw, &mut spare);
     }
+    ensure!(left == 0, "Incomplete BETLOG input");
     Ok(())
 }
 
@@ -344,6 +392,7 @@ fn decode_batch(
     parts: &mut [Part],
     first: u64,
 ) -> Result<()> {
+    let started = Instant::now();
     let split = engine.share(parts.len(), job.workers);
     let (head, tail) = parts.split_at_mut(split);
     head.par_iter_mut()
@@ -369,14 +418,24 @@ fn decode_batch(
     rest?;
     let gpu = result?;
     let mut blocks = gpu.as_ref().map(|data| data.chunks(BLOCK));
-    for part in head {
-        let slot = if part.kind == codec::LZ4 {
-            blocks.as_mut().and_then(Iterator::next)
-        } else {
-            None
-        };
-        part.decode(slot)?;
-    }
+    let slots: Vec<_> = head
+        .iter()
+        .map(|part| {
+            if part.kind == codec::LZ4 {
+                blocks.as_mut().and_then(Iterator::next)
+            } else {
+                None
+            }
+        })
+        .collect();
+    head.par_iter_mut()
+        .zip(slots)
+        .try_for_each(|(part, slot)| part.decode(slot))?;
+    engine.observe(
+        started.elapsed(),
+        parts.len() * BLOCK,
+        parts.iter().filter(|p| p.kind == codec::LZ4).count() * 4 >= parts.len(),
+    );
     Ok(())
 }
 
@@ -395,7 +454,7 @@ pub(super) fn read(path: &Path, out: &mut Contents) -> Result<()> {
         .iter()
         .zip(times)
         .filter(|(entry, _)| !entry.directory);
-    let mut active: Option<(Box<dyn Write>, u64)> = None;
+    let mut active: Option<(Box<dyn Write + Send>, u64)> = None;
     let mut consume = |blocks: &[&[u8]]| -> Result<()> {
         let total: usize = blocks.iter().map(|b| b.len()).sum();
         let write = |target: &mut dyn Write, mut pos: usize, mut count: usize| -> io::Result<()> {
@@ -445,7 +504,7 @@ pub(super) fn read(path: &Path, out: &mut Contents) -> Result<()> {
             })?;
         Ok(())
     };
-    while remaining > 0 {
+    let mut unpack = || -> Result<Vec<Part>> {
         job.progress.check()?;
         let mut batch = Vec::with_capacity(count);
         while batch.len() < count && remaining > 0 {
@@ -466,6 +525,10 @@ pub(super) fn read(path: &Path, out: &mut Contents) -> Result<()> {
             remaining -= size as u64;
         }
         decode_batch(job, &mut engine, &records, &mut batch, first)?;
+        first += batch.len() as u64;
+        Ok(batch)
+    };
+    let mut write_batch = |batch: &[Part]| -> Result<()> {
         let mut blocks = Vec::with_capacity(batch.len());
         for (i, part) in batch.iter().enumerate() {
             if part.kind == codec::REPEAT {
@@ -482,8 +545,19 @@ pub(super) fn read(path: &Path, out: &mut Contents) -> Result<()> {
                 blocks.push(part.data.as_slice());
             }
         }
-        consume(&blocks)?;
-        first += batch.len() as u64;
+        consume(&blocks)
+    };
+    let batches = out.declared.div_ceil((BLOCK * count) as u64);
+    if batches != 0 {
+        let mut batch = unpack()?;
+        for _ in 1..batches {
+            // Write the previous verified data while the next batch is
+            // read, authenticated and decompressed. Keep two windows at most.
+            let (next, written) = rayon::join(&mut unpack, || write_batch(&batch));
+            written?;
+            batch = next?;
+        }
+        write_batch(&batch)?;
     }
     consume(&[])?;
     ensure!(
