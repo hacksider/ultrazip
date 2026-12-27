@@ -1,10 +1,26 @@
-# UltraZip 0.8.1
+# UltraZip 0.8.2
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Create, browse, test and extract 20 archive and compression formats without installing 7-Zip or WinRAR. Both interfaces use the same engine, including multithreaded compression, optional CUDA acceleration and password protection for ZIP, RAR, 7z and BETLOG.
 
-[Windows releases](https://github.com/hacksider/ultrazip/releases) · [Build an installer](https://github.com/hacksider/ultrazip/actions/workflows/windows.yml) · [Right-click menu](#right-click-in-file-explorer) · [Formats](#formats) · [Benchmarks](#benchmarks) · [Command line](#command-line) · [BETLOG](#betlog)
+[Windows releases](https://github.com/hacksider/ultrazip/releases) · [Build an installer](https://github.com/hacksider/ultrazip/actions/workflows/windows.yml) · [Right-click menu](#right-click-in-file-explorer) · [Formats](#formats) · [Benchmarks](#ultrazip-vs-7-zip-and-winrar) · [Command line](#command-line) · [BETLOG](#betlog)
+
+<a id="benchmarks"></a>
+
+## UltraZip vs 7-Zip and WinRAR
+
+All three apps used **one 200 MB folder** with video, photos, audio, PDFs, text, code and data. Each app created ZIPs with and without AES-256 encryption, then extracted archives from all three writers. We gave the four tasks equal weight.
+
+![Average time per task and plain ZIP size for one 200 MB folder. UltraZip 0.72 seconds and 143.6 MB, 7-Zip 1.25 seconds and 141.3 MB, WinRAR 2.01 seconds and 142.6 MB.](docs/benchmark-200mb.png)
+
+- **UltraZip** finished all four ZIP tasks fastest on this PC. Choose it for speed or to create ZIP, RAR, 7z and BETLOG backups in one app.
+- **7-Zip** made the smallest ZIP. Its 7z archive was also the smallest in the [separate format test](docs/benchmark-native.png).
+- **WinRAR** placed second for ZIP size. Its RAR archive was within 2% of the 7z size and took less time to create.
+
+All 108 timed ZIP restores matched the source files. The test includes startup and disk access. WinRAR ZIP launches its Windows app, which adds startup time. Results can change with different files, settings or hardware.
+
+[Full timings and method](BENCHMARKS.md#one-200-mb-folder) · [7z vs BETLOG vs RAR](docs/benchmark-native.png) · [Raw ZIP results](benchmarks/mixed-zip.csv) · [CPU vs CUDA](BENCHMARKS.md#cpu-cuda-and-password-protection)
 
 ## Why choose BETLOG?
 
@@ -59,12 +75,6 @@ The last two actions appear for one recognized archive. Start a split RAR with t
 | Single files | .gz, .bz2, .xz, .zst, .lz4, .br (Brotli), .lzma | None |
 
 The reader also recognizes .tgz, .tbz, .tbz2, .txz, .tlz, .tzst, .zstd, .tar.zstd, .cbr and .zipx extensions. Actual codec support determines whether an individual file can be decoded. Use the compound .tar.* extension to unpack a compressed TAR in one step. A single-file stream restores the archive name without the compression suffix. Its size might be unknown until decoded. Large gzip and bzip2 outputs use concatenated members, which require a reader that supports multiple members.
-
-## Benchmarks
-
-[Compare all three apps on ZIP](docs/benchmark-zip.png) or [compare formats and presets](docs/benchmark-overall.png). The tests cover a project folder, random data, a synthetic file mix and the Silesia corpus. All three programs also extracted the same independently created ZIPs.
-
-See [timings and test conditions](BENCHMARKS.md#overall-comparison), [every trial](benchmarks/overall.csv) and [CPU vs CUDA](BENCHMARKS.md#cpu-cuda-and-password-protection).
 
 ## Command line
 

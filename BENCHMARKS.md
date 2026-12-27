@@ -1,5 +1,100 @@
 # UltraZip benchmarks on Windows
 
+## One 200 MB folder
+
+![Average time per task and plain ZIP size for one 200 MB folder. UltraZip 0.72 seconds and 143.6 MB, 7-Zip 1.25 seconds and 141.3 MB, WinRAR 2.01 seconds and 142.6 MB.](docs/benchmark-200mb.png)
+
+**UltraZip** had the lowest average time across the four ZIP tasks. **7-Zip** wrote the smallest plain ZIP. WinRAR placed second for ZIP size. UltraZip’s plain ZIP was 1.6% larger than 7-Zip’s. The chart uses seconds for time and decimal megabytes for size. Shorter bars mean less waiting.
+
+| App | Compress (s) | Extract (s) | Compress + encrypt (s) | Decrypt + extract (s) | Mean (s) | Plain MB | Protected MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 7-Zip | 1.629 | 0.809 | 1.585 | 0.972 | 1.249 | **141.31** | **141.32** |
+| UltraZip | **1.150** | **0.252** | **1.192** | **0.274** | **0.717** | 143.55 | 143.56 |
+| WinRAR | 2.245 | 1.201 | 3.082 | 1.521 | 2.012 | 142.57 | 142.58 |
+
+Across the six rounds the average seconds per task ranged from 1.181–1.341 for 7-Zip, 0.684–0.774 for UltraZip, and 1.954–2.087 for WinRAR.
+
+The [ZIP measurements](benchmarks/mixed-zip.csv) cover 36 creations and 108 extractions. For every reader the extraction times include archives written by all three apps. UltraZip had the shortest mean extraction time for each writer’s archives in both modes. These are complete jobs including disk access and startup. Small timing differences may be noise.
+
+### Same folder with 7z, BETLOG and RAR
+
+![Same folder with each application’s own format. UltraZip BETLOG 0.31 seconds and 149.1 MB, WinRAR RAR 2.43 seconds and 136.0 MB, 7-Zip 7z 13.53 seconds and 133.5 MB.](docs/benchmark-native.png)
+
+**UltraZip BETLOG** had the lowest average time. **7-Zip 7z** gave the smallest unencrypted archive. WinRAR’s RAR used 1.9% more space than 7-Zip’s 7z while taking 82% less time per task. BETLOG used 11.7% more space than 7z.
+
+Each application used its own format and read its own archives. This test measures the tradeoff when you choose the format, including the password handling built into that format. The password workflows differ, so the chart cannot tell you which cipher is faster or more secure.
+
+| App | Compress (s) | Extract (s) | Compress + encrypt (s) | Decrypt + extract (s) | Mean (s) | Plain MB | Protected MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 7-Zip 7z | 25.582 | 1.700 | 25.201 | 1.655 | 13.534 | **133.48** | **133.48** |
+| UltraZip BETLOG | **0.203** | **0.322** | **0.309** | **0.417** | **0.313** | 149.06 | 149.10 |
+| WinRAR RAR | 4.035 | 0.726 | 4.076 | 0.867 | 2.426 | 136.03 | 136.09 |
+
+Across the six rounds the average seconds per task ranged from 13.003–14.311 for 7-Zip, 0.303–0.324 for UltraZip, and 2.198–2.584 for WinRAR.
+
+[All 72 native-format measurements](benchmarks/mixed-native.csv) · [Input file sizes and SHA-256 hashes](benchmarks/mixed-files.csv)
+
+### What went into the folder
+
+Each program received **one 200 MB folder** with the [same 106 files](benchmarks/mixed-files.csv). Here MB means 1,000,000 bytes. The inputs include media that is already compressed as well as documents and data that still compress well. This mix gives video and audio about half the bytes. A folder of mostly source code or mostly video can give different results.
+
+| Folder | Files | Contents | MB |
+| --- | ---: | --- | ---: |
+| Video | 2 | H.264 MP4 clips | 70.48 |
+| Audio | 2 | MP3 and WAV recordings | 34.84 |
+| Documents | 4 | Two PDFs, a novel and a dictionary excerpt | 29.43 |
+| Software | 2 | Application binary and a source TAR | 27.76 |
+| Data | 23 | Database, star catalog and XML files | 22.66 |
+| Images | 5 | Four JPEGs and a raw image | 13.16 |
+| Project | 68 | Rust, Python, CSV, Markdown, PNGs and build files | 1.66 |
+
+The source files come from these collections.
+
+- NASA’s Scientific Visualization Studio supplied [Spinning Earth](https://science.nasa.gov/svs/spinning-earth-with-clouds-atmosphere-and-night-lights/) and [Draining the Oceans](https://science.nasa.gov/svs/draining-the-oceans-2/). The mix includes three Earth stills, [Blue Marble](https://science.nasa.gov/resource/blue-marble-2002/) and a [solar system PDF](https://www.nasa.gov/wp-content/uploads/2011/05/solar_system_lithograph_set.pdf).
+- NASA/JPL-Caltech’s Perseverance recordings cover the [rover driving](https://science.nasa.gov/resource/sounds-of-perseverance-mars-rover-driving-sol-16-16-minutes/) and [Martian wind](https://science.nasa.gov/resource/nasas-perseverance-rover-microphone-captures-sounds-from-mars/).
+- The [Silesia corpus](https://mattmahoney.net/dc/silesia.html) provides the other documents, database, XML, software and raw image. The first 7,458,790 bytes of Webster’s dictionary fill the remaining space to reach exactly 200,000,000 bytes. The project is a [fixed source snapshot](https://github.com/hacksider/ultrazip/tree/17defa4b0aea35b0e271c509dd7aa6a0729d54de).
+
+### How the average works
+
+1. Each tool compresses the same folder once without a password and once using a public test password. The ZIP test requires [AES-256 on every protected entry](https://www.winzip.com/en/support/aes-encryption/). The two protected tasks include compression or extraction and all password processing. They measure the complete operation.
+2. Every app extracts the exact same ZIPs from all three writers in a different order each round. We checked archive hashes before and after reading. Every restored file had to match its original path and SHA-256. Checks run outside the timer.
+3. One warm-up round is excluded. Over six timed rounds each writing task occupies each position once. Each app reads the same set of files first, second and third equally often. We retained every timed observation.
+4. We average each task’s seconds separately, then average the four results with equal weight. A reader runs more often than a writer because it opens three ZIPs. Both tasks have equal weight. The ZIP chart shows the speed advantage as **100 × (other app’s average time ÷ fastest app’s average time − 1)**. The native formats cover a wider range, so their chart shows time saved as **100 × (1 − fastest time ÷ other time)**. Twice the speed means half the wait. All calculations use the original timings before rounding. Size is the mean unencrypted output.
+
+The top bars share one time scale. Below them, each task has a separate scale that starts at zero. Compare apps within each column.
+
+The test PC ran Windows 11 Pro on a Core i7-13700K with 96 GiB RAM and an RTX 5090. We ran UltraZip 0.8.0, 7-Zip 26.02 x64 and WinRAR 7.20 beta 3 x64, one task at a time. Timings include starting the process, reading and writing files and each program’s own checks. Filesystem caches stayed on. WinRAR ZIP uses the Windows application with a minimized window at Normal priority. Its startup cost is included. UltraZip, 7-Zip and WinRAR’s RAR console program use their command-line interfaces. Worker counts and compression levels use each app’s defaults.
+
+### Repeat the 200 MB test
+
+Install 7-Zip and WinRAR on Windows, build the release CLI and use Python 3.13 or later from the repository root with the pinned Git snapshot available. **--download** fetches the public inputs into **target/** only when missing. The script checks their lengths and hashes before use. The repository includes measurements and file hashes. It does not redistribute NASA or Silesia media.
+
+~~~powershell
+cargo build --release --locked
+python tools/bench_mixed.py --download
+python tools/bench_mixed.py --native
+python -m pip install resvg-py==0.6.0
+python tools/mixed_report.py --data target/benchmarks --out target/charts --svg
+python tools/mixed_report.py --data target/benchmarks --out target/charts --svg --native
+~~~
+
+Use **--exe** with a saved [UltraZip 0.8.0 CLI](https://github.com/hacksider/ultrazip/tree/69f8505b13fc6bedb76d48d6f14425a0f0d801a3) to match the measured release. To reproduce the images from the published measurements without running the tests, use **python tools/mixed_report.py** and repeat with **--native**. Run **python tools/test_mixed.py** to audit the inputs, run order, archive hashes, mean times and percentages without a renderer.
+
+For ZIP we use the default commands [listed below](#commands-and-reproducibility) with the archive named **backup.zip**. UltraZip takes the public test password via **--password-stdin**. The other two receive the same disposable string using **-p**. 7-Zip uses **-mem=AES256** for encrypted ZIPs. The separate 7z, RAR and BETLOG tests protect filenames as well as contents. The 7z command uses **-mhe=on** and RAR uses **-hp**.
+
+<details>
+<summary>SHA-256 fingerprints of the tested Windows binaries</summary>
+
+| File | SHA-256 |
+| --- | --- |
+| 7z.exe | `83967f1b02b43c4efeda302795722c809e0e81b8307de73558d10484d5676a7d` |
+| 7z.dll | `69fd4df057985c40e510e2fac182881c7f85e90aa13ec703f763a8fdb2ce61f8` |
+| ultrazip.exe | `b7d135eb6c734881e12df2e5c45ce04135bd917a4fe01a5c52399056ea49a3d4` |
+| WinRAR.exe | `bb62f9123caed46edca22c92ccd0b8c5bf378aca20d8aa241a92b0ca545e3dd9` |
+| Rar.exe | `8120e62846af5bf306b46fc2687ff7e23cc5e79f84dcbf1ded995492462fb42a` |
+
+</details>
+
 ## Overall comparison
 
 These additional tests cover four workloads and nine combinations of app and format. Compare rows within a format when you need to share files. Compare across formats when you control both the backup and the restore.
