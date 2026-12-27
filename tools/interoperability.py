@@ -19,7 +19,7 @@ try:
 except ImportError:
     brotli = None
 
-from benchmark import MIB, PROGRAMS, ROOT, find
+from benchmark import MIB, PROGRAMS, ROOT, find, hashes
 
 UZ = ROOT / "target/release/ultrazip.exe"
 RAR = find("rar", PROGRAMS / "WinRAR" / "Rar.exe")
@@ -77,6 +77,23 @@ def main():
             if ext == "rar":
                 run(root, RAR, "t", "-cfg-", "-p" + SECRET, archive)
             print(f"UltraZip -> independent {ext} reader OK")
+
+        # These entries each exceed a normal compression group. Verify that
+        # parallel preparation kept file order, passwords and checksums intact.
+        medium = root / "medium"
+        medium.mkdir()
+        for i in range(3):
+            data = random.Random(i).randbytes(64 * 1024)
+            (medium / f"piece-{i}.bin").write_bytes(data * (148 + 24 * i))
+        medium_hashes = hashes(medium)
+        for ext in ("zip", "7z"):
+            archive = "medium." + ext
+            dest = "parallel-" + ext
+            run(root, UZ, "create", archive, medium, "-j", "8", "--password-stdin", secret=SECRET)
+            run(root, SEVEN, "x", "-p" + SECRET, "-o" + dest, archive)
+            if hashes(root / dest / "medium") != medium_hashes:
+                raise RuntimeError(f"Parallel {ext} extraction mismatch")
+            print(f"Parallel encrypted {ext} -> 7-Zip OK")
 
         for archive, writer in [
             ("solid.rar", [RAR, "a", "-cfg-", "-s", "-hp" + SECRET]),

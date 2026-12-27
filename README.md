@@ -1,4 +1,4 @@
-# UltraZip 0.7.1
+# UltraZip 0.7.2
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -113,6 +113,8 @@ Run **python tools/benchmark_betlog.py --runs 5 --devices cpu --compare-with pat
 ### Hardware and codec settings
 
 The engine detects the logical CPU count. **-j** sets the worker budget. Individual codecs may use fewer workers or their own I/O and helper threads. ZIP uses parallel compression groups and independent file readers. RAR uses the Rust [rars](https://docs.rs/rars/0.13.6/rars/) encoder and decoder, with the expensive filter search reserved for Best. 7z, XZ and Zstandard limit concurrent memory-heavy work. Use **TAR.ZST** for fast general backups and **ZIP** for wide compatibility.
+
+On Windows, ZIP and 7z check free memory before preparing several larger files at once. With enough RAM they can buffer individual inputs up to 64 MiB per worker. Bigger files stream directly to the archive. 7z assigns spare encoding threads to the largest parallel jobs first. Memory pressure reduces concurrency. A smaller **-j** value can help on a busy PC or on short jobs where adding threads costs more time than it saves.
 
 **LZ4** overlaps input reads with compression for jobs of at least 64 MiB. The encoder reuses two 32 MiB input buffers and one output buffer. Both CPU and GPU produce standard independent LZ4 blocks, which any compatible CPU reader can decode.
 

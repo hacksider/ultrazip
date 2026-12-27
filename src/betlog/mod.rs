@@ -41,28 +41,14 @@ pub fn is_solid(path: &Path) -> bool {
 // The batch size determines the backward-reference window. Store its log
 // in the file so another machine can decode it with a fixed upper bound.
 pub(crate) fn batch_log(solid_workers: usize) -> u8 {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-        let mut info = MEMORYSTATUSEX {
-            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: the initialized length describes the entire writable structure.
-        if unsafe { GlobalMemoryStatusEx(&mut info) } != 0 {
-            return match info.ullAvailPhys / (MIB as u64) {
-                0..=511 => 6,
-                512..=2047 => 7,
-                2048..=4095 => 8,
-                16384.. if solid_workers >= 12 => 11,
-                8192.. if solid_workers >= 6 => 10,
-                _ => 9,
-            };
-        }
+    match available_mib() {
+        Some(0..=511) => 6,
+        Some(512..=2047) => 7,
+        Some(2048..=4095) | None => 8,
+        Some(16384..) if solid_workers >= 12 => 11,
+        Some(8192..) if solid_workers >= 6 => 10,
+        _ => 9,
     }
-    #[cfg(not(windows))]
-    let _ = solid_workers;
-    8
 }
 
 fn take_hash(data: &mut Vec<u8>) -> Result<u64> {

@@ -237,6 +237,45 @@ fn cli_password_input_and_errors() {
 }
 
 #[test]
+fn concurrent_medium_files_retain_names_sizes_and_passwords() {
+    let root = tempdir().unwrap();
+    let source = root.path().join("mixed");
+    fs::create_dir_all(source.join("empty")).unwrap();
+    fs::write(source.join("zero.dat"), []).unwrap();
+    fs::write(source.join("note.txt"), b"small last group").unwrap();
+    let mut payload = vec![0u8; 9 * MIB + 21];
+    for (i, byte) in payload.iter_mut().enumerate() {
+        *byte = (i / 1021 + i % 59) as u8;
+    }
+    fs::write(source.join("a.bin"), &payload).unwrap();
+    payload.reverse();
+    fs::write(source.join("b.bin"), &payload).unwrap();
+
+    for ext in ["7z", "zip"] {
+        let archive = root.path().join(format!("medium.{ext}"));
+        let mut create = job(Action::Create, &source, Some(&archive), "example");
+        create.workers = 8;
+        create.level = Level::Balanced;
+        let report = create.run().unwrap();
+        assert_eq!(report.entries.len(), 6);
+        assert!(
+            job(Action::Test, &archive, None, "incorrect")
+                .run()
+                .is_err()
+        );
+        let dest = root.path().join(ext);
+        job(Action::Extract, &archive, Some(&dest), "example")
+            .run()
+            .unwrap();
+        assert!(dest.join("mixed/empty").is_dir());
+        for file in ["a.bin", "b.bin", "zero.dat", "note.txt"] {
+            let restored = fs::read(dest.join("mixed").join(file)).unwrap();
+            assert!(restored == fs::read(source.join(file)).unwrap());
+        }
+    }
+}
+
+#[test]
 fn multiblock_streams_and_large_7z() {
     let temp = tempdir().unwrap();
     let input = temp.path().join("data");

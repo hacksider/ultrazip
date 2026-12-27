@@ -8,6 +8,47 @@ use sevenz_rust2::{
 use std::io::{BufReader, Cursor, Seek, SeekFrom};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
+// Keep headroom for I/O buffers, other applications, and encoder state.
+// This limits independent encoders. A codec can still use helper threads.
+fn worker_limit(requested: usize, free_mib: Option<u64>, budget_mib: u64) -> usize {
+    free_mib.map_or(requested, |free| {
+        requested.min((free / budget_mib).max(1) as usize)
+    })
+}
+
+// Keep the existing small-file groups. With enough free RAM, an individual
+// file larger than one group can also be prepared independently. Reserve
+// headroom for encoder dictionaries, growth of output Vecs and other apps.
+fn buffer_limit(group_bytes: u64, workers: usize, free_mib: Option<u64>) -> u64 {
+    let per_file_mib = (free_mib.unwrap_or(0) / 32 / workers as u64).min(64);
+    group_bytes.max(per_file_mib * MIB as u64)
+}
+
+// A folder containing one large file may have many directory entries.
+// Only retain a large output buffer if another stream can run alongside it.
+fn parallel_files(batch: &[&[Source]], max_file: u64) -> usize {
+    batch
+        .iter()
+        .filter(|group| {
+            group[0].size() <= max_file && group.iter().any(|source| source.size() != 0)
+        })
+        .count()
+}
+
+// Leave one worker for every other active group. A large LZMA2 stream can
+// use spare threads, up to the number of independent chunks it contains.
+fn lzma_threads(sizes: &[u64], spare: usize, chunk: u64) -> Vec<u32> {
+    let mut threads = vec![1_u32; sizes.len()];
+    for _ in 0..spare {
+        let next = (0..sizes.len())
+            .filter(|&i| sizes[i] > chunk * u64::from(threads[i]))
+            .max_by_key(|&i| sizes[i].div_ceil(u64::from(threads[i])));
+        let Some(i) = next else { break };
+        threads[i] += 1;
+    }
+    threads
+}
+
 // Compress bounded groups independently, then join in source order. A single
 // oversized file goes directly to the output instead of through a memory buffer.
 fn groups(sources: &[Source], limit: u64, count: usize) -> Vec<&[Source]> {
@@ -60,21 +101,22 @@ fn zip_batch(
 pub(super) fn zip_create(job: &Job, sources: &[Source], out: &mut Output) -> Result<()> {
     let mut writer = ZipWriter::new(out);
     let limit = (8 * MIB) as u64;
-    let target = (job.progress.bytes().1 / job.workers as u64).clamp(64 * 1024, limit);
-    let groups = groups(
-        sources,
-        target,
-        sources.len().div_ceil(job.workers).min(1024),
-    );
-    for batch in groups.chunks(job.workers.min(32)) {
-        if batch.len() == 1 {
-            zip_batch(job, batch[0], &mut writer)?;
+    let free = available_mib();
+    let workers = worker_limit(job.workers.min(32), free, 32);
+    let target = (job.progress.bytes().1 / workers as u64).clamp(64 * 1024, limit);
+    let groups = groups(sources, target, sources.len().div_ceil(workers).min(1024));
+    let max_file = buffer_limit(limit, workers, free);
+    for batch in groups.chunks(workers) {
+        if batch.len() == 1 || parallel_files(batch, max_file) < 2 {
+            for group in batch {
+                zip_batch(job, group, &mut writer)?;
+            }
             continue;
         }
         let buffers = batch
             .par_iter()
             .map(|group| -> Result<_> {
-                if group[0].size() > limit {
+                if group[0].size() > max_file {
                     return Ok(None);
                 }
                 let mut part = ZipWriter::new(Cursor::new(Vec::new()));
@@ -190,7 +232,14 @@ pub(super) fn seven_create(job: &Job, sources: &[Source], out: &mut Output) -> R
     // faster presets. Reserve the larger LZMA dictionary for Best.
     let preset = job.level.choose(0, 3, 7);
     let limit = job.level.choose(4, 4, 32) as u64 * MIB as u64;
-    let workers = job.workers.min(job.level.choose(24, 16, 2) as usize);
+    let free = available_mib();
+    let balanced = if free.is_some_and(|mib| mib >= 16384) {
+        24
+    } else {
+        16
+    };
+    let max_workers = job.workers.min(job.level.choose(24, balanced, 2) as usize);
+    let workers = worker_limit(max_workers, free, job.level.choose(96, 192, 1024) as u64);
     let methods = |threads| {
         let mut methods = Vec::new();
         if let Some(secret) = job.secret() {
@@ -205,13 +254,30 @@ pub(super) fn seven_create(job: &Job, sources: &[Source], out: &mut Output) -> R
         writer.push_archive_entry::<File>(seven_entry(source), None)?;
     }
     let groups = groups(sources, limit, 96);
+    let max_file = buffer_limit(limit, workers, free);
     for batch in groups.chunks(workers) {
+        let active = parallel_files(batch, max_file);
+        let buffered = if active > 1 { max_file } else { limit };
+        let sizes: Vec<_> = batch
+            .iter()
+            .map(|g| {
+                let size = g[0].size();
+                if size <= buffered { size } else { 0 }
+            })
+            .collect();
+        let threads = lzma_threads(&sizes, workers - active, limit);
         let parts = batch
             .par_iter()
-            .map(|group| -> Result<_> {
-                if group[0].size() > limit {
+            .zip(threads)
+            .map(|(group, threads)| -> Result<_> {
+                if group[0].size() > buffered {
                     return Ok(None);
                 }
+                let config = if threads > 1 {
+                    Arc::new(methods(threads))
+                } else {
+                    single.clone()
+                };
                 let mut readers = Vec::new();
                 let mut entries = Vec::new();
                 for source in group.iter().filter(|s| s.size() > 0) {
@@ -224,7 +290,7 @@ pub(super) fn seven_create(job: &Job, sources: &[Source], out: &mut Output) -> R
                 if entries.is_empty() {
                     return Ok(None);
                 }
-                Ok(Some(prepare_block(single.clone(), entries, readers)?))
+                Ok(Some(prepare_block(config, entries, readers)?))
             })
             .collect::<Result<Vec<_>>>()?;
         for (group, part) in batch.iter().zip(parts) {
@@ -329,4 +395,34 @@ pub(super) fn seven_read(path: &Path, out: &mut Contents) -> Result<()> {
         })?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+
+    #[test]
+    fn low_memory_caps_the_worker_budget() {
+        assert_eq!(worker_limit(24, Some(768), 192), 4);
+        assert_eq!(worker_limit(2, Some(64), 1024), 1);
+        assert_eq!(worker_limit(8, Some(32768), 32), 8);
+        assert_eq!(worker_limit(8, None, 32), 8);
+    }
+
+    #[test]
+    fn lzma_spare_threads_follow_the_largest_remaining_chunks() {
+        assert_eq!(lzma_threads(&[52, 28, 1], 5, 4), [4, 3, 1]);
+        assert_eq!(lzma_threads(&[8, 4, 0], 18, 4), [2, 1, 1]);
+        assert_eq!(lzma_threads(&[52, 28, 1], 0, 4), [1, 1, 1]);
+    }
+
+    #[test]
+    fn parallel_file_size_obeys_memory_and_worker_limits() {
+        let mib = MIB as u64;
+        assert_eq!(buffer_limit(8 * mib, 32, None), 8 * mib);
+        assert_eq!(buffer_limit(4 * mib, 16, Some(512)), 4 * mib);
+        assert_eq!(buffer_limit(4 * mib, 8, Some(8192)), 32 * mib);
+        assert_eq!(buffer_limit(4 * mib, 16, Some(8192)), 16 * mib);
+        assert_eq!(buffer_limit(8 * mib, 8, Some(65536)), 64 * mib);
+    }
 }

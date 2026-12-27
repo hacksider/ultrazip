@@ -28,6 +28,23 @@ use std::{
 use zeroize::Zeroizing;
 
 pub const MIB: usize = 1024 * 1024;
+
+fn available_mib() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut info = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the initialized length describes the entire writable structure.
+        if unsafe { GlobalMemoryStatusEx(&mut info) } != 0 {
+            return Some(info.ullAvailPhys / MIB as u64);
+        }
+    }
+    None
+}
+
 pub fn betlog_batch_mib() -> usize {
     (lz4::BLOCK << betlog::batch_log(0)) / MIB
 }
