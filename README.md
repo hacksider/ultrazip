@@ -1,4 +1,4 @@
-# UltraZip 0.7.0
+# UltraZip 0.7.1
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -10,10 +10,14 @@ For Windows x64, run the versioned **-setup.exe** to install UltraZip for your a
 
 The installer registers the [infinity droplet](assets/ultrazip.png) as the [Windows Explorer file icon](https://learn.microsoft.com/en-us/windows/win32/shell/how-to-assign-a-custom-icon-to-a-file-type) for **.betlog** and adds UltraZip to **Open with**. If the extension has no handler, double-clicking opens the archive in UltraZip. An existing app choice or custom icon takes precedence. Uninstall removes UltraZip’s registration and preserves later changes. The portable build makes no file associations. Both bundles include **assets/ultrazip.ico**.
 
+<a href="docs/create.png"><img src="docs/create.png" width="49%" alt="UltraZip Create with BETLOG selected and the infinity droplet beside it"></a>
+<a href="docs/extract.png"><img src="docs/extract.png" width="49%" alt="UltraZip showing the folders and files in a BETLOG backup"></a>
+
 - **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt ZIP, RAR, 7z or BETLOG.
 - **Extract** — Drop an archive onto the window or press **Ctrl+O**. For encrypted names, enter the password and press Enter. For encrypted contents, enter the password before testing or extracting.
 - **Choose files** — Filter the list and check files or folders to extract only those entries. With nothing checked, **Extract all** restores the whole archive. Filtering alone never changes the selection.
 - **Test** decodes and checks the archive without creating output files. **Show folder** opens the destination after a successful operation.
+- **Track progress** in the bottom bar, or use **Cancel** to stop a running job. The droplet marks .betlog files in both views. A small lock on the droplet means that entry is encrypted inside the open archive.
 
 Dropping one recognized archive into an empty window opens it. To put an existing archive inside another one, use **Add files**. Outputs must be new files or folders. The folder picker for extraction selects the parent of a new folder. The destination field is editable.
 

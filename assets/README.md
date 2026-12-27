@@ -1,6 +1,6 @@
 # UltraZip logo
 
-The transparent [master PNG](ultrazip.png) is the source for the desktop header, window, application files, installer and .betlog file icon. The Rust build generates the Windows ICO with 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 pixel frames. The portable ZIP and installer include the PNG and multi-size ICO together in the assets directory.
+The transparent [master PNG](ultrazip.png) is the source for the desktop header, window, application files, installer and .betlog file icon. The same droplet identifies BETLOG in the format picker and file lists. The Rust build generates the Windows ICO with 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 pixel frames. The portable ZIP and installer include the PNG and multi-size ICO together in the assets directory.
 
 ## Generation
 

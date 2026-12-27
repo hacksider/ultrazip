@@ -1,6 +1,20 @@
 use super::*;
 
+fn betlog_file(title: &str, icon: &str) -> bool {
+    icon != glyph::FOLDER
+        && Path::new(title)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("betlog"))
+}
+
 impl App {
+    fn draw_logo(&self, ui: &Ui, area: Rect) {
+        if let Some(logo) = &self.logo {
+            ui.painter()
+                .image(logo.id(), area, rect(0., 0., 1., 1.), WHITE);
+        }
+    }
+
     pub(super) fn confirm_password(&mut self, ctx: &Context) {
         let Some(confirmation) = &mut self.confirmation else {
             return;
@@ -83,12 +97,7 @@ impl App {
         let ctx = ui.ctx().clone();
         ui.painter().rect_filled(rect(0., 0., w, 78.), 0, WHITE);
         line(ui, 0., 78., w);
-        ui.painter().image(
-            self.logo.as_ref().unwrap().id(),
-            rect(25., 13., 52., 52.),
-            rect(0., 0., 1., 1.),
-            WHITE,
-        );
+        self.draw_logo(ui, rect(25., 13., 52., 52.));
         label(ui, pos2(83., 38.), "UltraZip", bold(25.), INK);
         for (i, (icon, title)) in [
             (glyph::FILE_PLUS, "Create"),
@@ -379,7 +388,17 @@ impl App {
             9,
             LILAC,
         );
-        symbol(ui, left + vec2(18., 0.), icon, 20., PURPLE);
+        let center = left + vec2(18., 0.);
+        if betlog_file(title, icon) {
+            self.draw_logo(ui, Rect::from_center_size(center, Vec2::splat(26.)));
+            if icon == glyph::LOCK_KEY {
+                let badge = center + vec2(10., 9.);
+                ui.painter().circle_filled(badge, 8., WHITE);
+                symbol(ui, badge, glyph::LOCK_KEY, 13., PURPLE);
+            }
+        } else {
+            symbol(ui, center, icon, 20., PURPLE);
+        }
         let mut clip = row;
         clip.max.x -= gap;
         let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
@@ -653,14 +672,16 @@ impl App {
             let mut menu = ui.new_child(UiBuilder::new().max_rect(rect(x, top + 17., w, 40.)));
             menu.spacing_mut().interact_size.y = 40.;
             menu.spacing_mut().button_padding = vec2(12., 5.);
-            egui::ComboBox::from_id_salt("format")
+            let mut selected = egui::text::LayoutJob::default();
+            selected.append(
+                &f.suffix().to_uppercase(),
+                28.,
+                TextFormat::simple(TextStyle::Button.resolve(menu.style()), INK),
+            );
+            let dropdown = egui::ComboBox::from_id_salt("format")
                 .width(w)
                 .height(380.)
-                .selected_text(format!(
-                    "{}   {}",
-                    glyph::FILE_ZIP,
-                    f.suffix().to_uppercase()
-                ))
+                .selected_text(selected)
                 .show_ui(&mut menu, |ui| {
                     ui.set_min_width(w - 16.);
                     ui.spacing_mut().interact_size.y = 28.;
@@ -669,9 +690,27 @@ impl App {
                         if option.single() {
                             name.push_str("  ·  Single file");
                         }
-                        ui.selectable_value(&mut choice, option, name);
+                        if option == Format::Betlog
+                            && let Some(logo) = &self.logo
+                        {
+                            let icon = Image::new((logo.id(), Vec2::splat(18.)));
+                            if ui
+                                .add(Button::selectable(choice == option, (icon, name)))
+                                .clicked()
+                            {
+                                choice = option;
+                            }
+                        } else {
+                            ui.selectable_value(&mut choice, option, name);
+                        }
                     }
                 });
+            let center = dropdown.response.rect.left_center() + vec2(22., 0.);
+            if betlog {
+                self.draw_logo(ui, Rect::from_center_size(center, Vec2::splat(22.)));
+            } else {
+                symbol(ui, center, glyph::FILE_ZIP, 18., SOFT);
+            }
             self.change_format(choice);
             top += step;
             if betlog && self.format() == Format::Betlog {
@@ -1024,5 +1063,21 @@ impl App {
                 self.fail(e);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn droplet_identifies_betlog_files_in_all_lists() {
+        assert!(betlog_file("Project backup.betlog", glyph::FILE_ZIP));
+        assert!(betlog_file("Backups/2026.BetLog", glyph::FILE));
+        assert!(betlog_file("part.1.BETLOG", glyph::LOCK_KEY));
+        assert!(betlog_file("文档.betlog", glyph::FILE_TEXT));
+        assert!(!betlog_file("Backups.betlog", glyph::FOLDER));
+        assert!(!betlog_file("notes.betlog.txt", glyph::FILE));
+        assert!(!betlog_file("other.zip", glyph::FILE_ZIP));
     }
 }

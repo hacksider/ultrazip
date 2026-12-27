@@ -124,6 +124,10 @@ def main():
     assets.mkdir(exist_ok=True)
     for source in (ROOT / "assets/ultrazip.png", ROOT / "assets/README.md", out / "ultrazip.ico"):
         files.append(Path(shutil.copy2(source, assets)))
+    screens = folder / "docs"
+    screens.mkdir(exist_ok=True)
+    for source in (ROOT / "docs/create.png", ROOT / "docs/extract.png"):
+        files.append(Path(shutil.copy2(source, screens)))
     results = folder / "benchmarks"
     results.mkdir(exist_ok=True)
     for source in sorted((ROOT / "benchmarks").glob("*.csv")):
