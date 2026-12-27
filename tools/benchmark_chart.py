@@ -77,9 +77,7 @@ def difference(value, reference):
     return sign + f"{abs(percent):,.1f}%"
 
 
-def render(title, subtitle, version, rows, hardware, logo):
-    """Build a shared zero-based speed scale and a separate size scale."""
-    width, height = 1400, 322 + 54 * len(rows)
+def canvas(title, subtitle, width, height):
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
            f'width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
            f'<title>{escape(title)} · {escape(subtitle)}</title>']
@@ -95,6 +93,13 @@ def render(title, subtitle, version, rows, hardware, logo):
 
     rect(0, 0, width, height, "#ffffff")
     rect(0, 0, width, 5, SPEED)
+    return svg, rect, label
+
+
+def render(title, subtitle, version, rows, hardware, logo):
+    """Build a shared zero-based speed scale and a separate size scale."""
+    width, height = 1400, 322 + 54 * len(rows)
+    svg, rect, label = canvas(title, subtitle, width, height)
     svg.append(f'<image x="30" y="30" width="70" height="70" '
                f'xlink:href="data:image/png;base64,{logo}"/>')
     label(117, 59, title, 34, weight=700)

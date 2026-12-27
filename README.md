@@ -1,4 +1,4 @@
-# UltraZip 0.8.0
+# UltraZip 0.8.1
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -8,13 +8,11 @@ UltraZip is a native Rust desktop app and command-line tool for Windows x64. Cre
 
 ## Why choose BETLOG?
 
-Use **.betlog** for fast, repeatable backups when you have UltraZip on the computers that will restore them. The best setting depends on what you store.
+Use **.betlog** for backups you’ll restore with UltraZip. **Balanced** recognizes duplicate blocks, repeated log fields and numeric data. **Solid + Fast** can find matches across files, which can speed up backups of a whole folder. Try **Solid + Best** if you have more time and want a smaller backup.
 
-- **Logs and structured data** — Start with **Balanced**. It looks for repeated fields, columns of numbers and duplicate blocks. On the [64-file mix](#benchmarks), it created an archive in 88 ms compared with 437 ms for 7-Zip ZIP. That’s **397.1% higher compression throughput** and a **17.2% smaller archive**. Extraction throughput was 14.4% lower.
-- **Folders of varied files** — Try **Solid + Fast**. It can use matches across files in 4 MiB blocks. On [Silesia](#real-files-from-silesia), it compressed **392.4% faster** and extracted **462.6% faster** than 7-Zip ZIP on Fast. It used 4.4% more space. Solid Best shrank the result from 69.94 MiB to 52.32 MiB with a longer wait.
-- **Private backups** — A password protects both filenames and contents. You can also require a code from [Google Authenticator](#optional-google-authenticator-support-on-windows) and a local key. Save the recovery key separately. You can verify a backup or restore selected files without unpacking everything to disk.
+A password protects filenames and contents. You can also require a [Google Authenticator code](#optional-google-authenticator-support-on-windows) and a local key. Keep your recovery key separately. Verify the backup or restore selected files without unpacking everything.
 
-BETLOG archives need UltraZip to open. Choose **ZIP** for sharing with people who use other tools. If storage space matters most, compare **7z** on your own files. The default 7-Zip 7z preset made the smallest Silesia archive in these tests.
+Recipients need UltraZip to open BETLOG. Choose **ZIP** for sharing across apps. For compact long-term storage, compare **7z** on your files. See [speed and size by format](BENCHMARKS.md#overall-comparison).
 
 ## Desktop
 
@@ -64,86 +62,9 @@ The reader also recognizes .tgz, .tbz, .tbz2, .txz, .tlz, .tzst, .zstd, .tar.zst
 
 ## Benchmarks
 
-### UltraZip vs 7-Zip and WinRAR
+[Compare all three apps on ZIP](docs/benchmark-zip.png) or [compare formats and presets](docs/benchmark-overall.png). The tests cover a project folder, random data, a synthetic file mix and the Silesia corpus. All three programs also extracted the same independently created ZIPs.
 
-The archive charts compare each result with **7-Zip’s ZIP** on the same data and preset. Speed percentages compare MiB/s. For example, +100% means twice the throughput and half the elapsed time. A negative size percentage means a smaller archive. The CPU and GPU chart uses the matching CPU result as its baseline.
-
-**BETLOG Balanced** created the smallest default archive in the shortest time on a 64-file mix of random bytes, patterned binary data, HTTP logs and JSON. **UltraZip ZIP** compressed this input 4.16× as fast as 7-Zip’s ZIP. 7-Zip’s ZIP file was 0.58 MiB smaller. UltraZip’s 7z reader restored its own archive faster than BETLOG restored the same files.
-
-Each tool used its defaults to compress **64 MiB** and extracted its own output. [7-Zip lists RAR as unpack-only](https://www.7-zip.org/), so the RAR writer comparison uses WinRAR.
-
-![Compression and extraction throughput and archive sizes for 64 mixed files. BETLOG had the fastest creation and smallest output.](docs/benchmark.png)
-
-<details>
-<summary>Mixed files at default settings with timings in milliseconds</summary>
-
-| Program and format | Create ms | Create MiB/s | Extract ms | Extract MiB/s | Size MiB |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| UltraZip BETLOG | 87.9 | 728.3 | 336.0 | 190.5 | 17.46 |
-| UltraZip BETLOG Solid | 93.4 | 685.4 | 276.8 | 231.2 | 20.17 |
-| UltraZip RAR | 378.9 | 168.9 | 319.9 | 200.1 | 20.48 |
-| WinRAR RAR | 921.2 | 69.5 | 437.6 | 146.2 | 19.38 |
-| UltraZip ZIP | 104.9 | 610.0 | 261.4 | 244.8 | 21.66 |
-| 7-Zip ZIP | 436.9 | 146.5 | 287.5 | 222.6 | 21.08 |
-| UltraZip 7z | 651.4 | 98.3 | 240.3 | 266.3 | 19.00 |
-| 7-Zip 7z | 10354.6 | 6.2 | 353.6 | 181.0 | 18.07 |
-| UltraZip TAR.ZST | 141.2 | 453.1 | 287.4 | 222.7 | 20.37 |
-| UltraZip TAR.LZ4 | 115.7 | 553.2 | 293.3 | 218.2 | 28.12 |
-
-</details>
-
-Fastest creation on this input came from **BETLOG Solid Fast** at 65.5 ms for a 20.35 MiB archive. **BETLOG Best** gave the smallest result at 17.31 MiB in 508.4 ms. For Fast 7z, 7-Zip restored its own output sooner than UltraZip did, 190 ms versus 283 ms. See [all presets and identical-archive reader tests](BENCHMARKS.md) for details.
-
-### Real files from Silesia
-
-The [Silesia corpus](https://mattmahoney.net/dc/silesia.html) contains 202.12 MiB of text, software, images and other data. **BETLOG Solid Fast** recorded the shortest creation and extraction times of the presets tested here. Its 69.94 MiB result was 13.55 MiB larger than 7-Zip’s Fast 7z file. For the smallest archive, 7-Zip’s default 7z preset won at 47.30 MiB.
-
-![Silesia Fast presets. BETLOG Solid had the fastest compression and extraction, and 7-Zip 7z made the smallest archive.](docs/benchmark-silesia.png)
-
-<details>
-<summary>Fast and default settings for Silesia with timings in milliseconds</summary>
-
-| Program and format | Create ms | Create MiB/s | Extract ms | Extract MiB/s | Size MiB |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| UltraZip BETLOG Fast | 152.5 | 1325.4 | 158.2 | 1278.0 | 74.97 |
-| UltraZip BETLOG Solid Fast | 150.2 | 1345.7 | 153.3 | 1318.7 | 69.94 |
-| 7-Zip ZIP Fast | 739.5 | 273.3 | 862.3 | 234.4 | 67.00 |
-| 7-Zip 7z Fast | 914.9 | 220.9 | 263.5 | 767.0 | 56.39 |
-| UltraZip BETLOG Balanced | 200.4 | 1008.4 | 196.1 | 1030.5 | 71.05 |
-| UltraZip BETLOG Solid Balanced | 649.5 | 311.2 | 173.4 | 1165.6 | 60.31 |
-| 7-Zip ZIP Default | 3999.7 | 50.5 | 821.3 | 246.1 | 62.60 |
-| 7-Zip 7z Default | 29044.3 | 7.0 | 963.0 | 209.9 | 47.30 |
-| UltraZip TAR.LZ4 Balanced | 190.8 | 1059.1 | 187.1 | 1080.1 | 99.26 |
-
-</details>
-
-[Compare all default settings](docs/benchmark-defaults.png). UltraZip’s TAR.LZ4 finished ahead of regular BETLOG Balanced on both operations here. Its archive was 28.21 MiB larger. [All Silesia results](BENCHMARKS.md#silesia-corpus)
-
-### CPU and RTX 5090 with and without a password
-
-A single 256 MiB mixed file was compressed and restored using regular BETLOG Balanced. The password timings include key derivation, encryption and authenticated decryption.
-
-![BETLOG with and without passwords. CPU-only finished sooner than forced CPU plus CUDA on this computer.](docs/benchmark-devices.png)
-
-<details>
-<summary>BETLOG Balanced with and without a password with timings in milliseconds</summary>
-
-| BETLOG | Protection | Device | Create ms | Create MiB/s | Extract ms | Extract MiB/s | Size MiB |
-| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Balanced | Plain | CPU | 250.6 | 1021.5 | 230.0 | 1113.2 | 69.83 |
-| Balanced | Plain | CPU + CUDA | 430.6 | 594.5 | 398.8 | 641.9 | 76.91 |
-| Balanced | Password | CPU | 299.1 | 855.9 | 307.3 | 833.1 | 69.90 |
-| Balanced | Password | CPU + CUDA | 469.7 | 545.0 | 474.1 | 540.0 | 76.98 |
-
-</details>
-
-CPU-only finished first in each comparison. Forcing CUDA adds initialization and transfers and uses LZ4 on the GPU portion. The CPU performs encryption in either mode. Auto selected CPU for this workload. [More hardware results](BENCHMARKS.md#cpu-cuda-and-password-protection)
-
-### Test conditions
-
-UltraZip 0.7.4, 7-Zip 26.02 x64 and WinRAR’s RAR 7.20 beta 3 ran on Windows 11 with a Core i7-13700K, 24 logical processors, 96 GiB of RAM and an RTX 5090. Values are medians of three timed command-line runs, including startup and disk I/O with normal filesystem caching. Every extraction passed SHA-256 verification outside the timer. MiB/s uses uncompressed bytes. Each preset makes different tradeoffs and no format wins every test.
-
-Run **python tools/benchmark.py** after a release build for the first table or **python tools/benchmark_suite.py** to write a set of CSVs. See [test data and instructions](BENCHMARKS.md#repeat-the-tests) for Silesia and previous-version comparisons.
+See [timings and test conditions](BENCHMARKS.md#overall-comparison), [every trial](benchmarks/overall.csv) and [CPU vs CUDA](BENCHMARKS.md#cpu-cuda-and-password-protection).
 
 ## Command line
 

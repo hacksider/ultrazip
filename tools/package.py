@@ -171,7 +171,7 @@ def main():
     screens = folder / "docs"
     screens.mkdir(exist_ok=True)
     for chart in ("create", "extract", "benchmark", "benchmark-silesia",
-                  "benchmark-defaults", "benchmark-devices"):
+                  "benchmark-defaults", "benchmark-devices", "benchmark-overall", "benchmark-zip"):
         files.append(Path(shutil.copy2(ROOT / "docs" / f"{chart}.png", screens)))
     results = folder / "benchmarks"
     results.mkdir(exist_ok=True)

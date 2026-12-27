@@ -1,5 +1,136 @@
 # UltraZip benchmarks on Windows
 
+## Overall comparison
+
+These additional tests cover four workloads and nine combinations of app and format. Compare rows within a format when you need to share files. Compare across formats when you control both the backup and the restore.
+
+At default settings **UltraZip BETLOG** had the shortest combined time (0.966 s). **7-Zip 7z** used the least space (130.25 MiB). On Fast the respective results were **UltraZip BETLOG Solid** (0.892 s) and **7-Zip 7z** (140.38 MiB).
+
+The same-format results show where each program did well. **7-Zip** made smaller 7z files at both presets and completed the Fast 7z tasks sooner. **WinRAR** made smaller default RARs than UltraZip (136.06 versus 144.45 MiB). **UltraZip** finished those default RAR tasks in less time (3.16 versus 7.44 s). For ZIP at default settings, WinRAR finished slightly ahead of 7-Zip overall. Their trial ranges overlap.
+
+![Four inputs across all nine configurations at default and Fast settings. Longer bars indicate more throughput.](docs/benchmark-overall.png)
+
+### ZIP on four workloads
+
+The first two groups time each app creating ZIPs and reading its own output. The third measures all three apps extracting the same four ZIPs written independently with Python.
+
+![ZIP creation and extraction at default and Fast settings plus an identical ZIP extraction test. Shorter bars indicate less time.](docs/benchmark-zip.png)
+
+**UltraZip** took the least time to extract the four shared ZIPs. At default settings **UltraZip ZIP** had the shortest combined time and **7-Zip ZIP** had the smallest ZIPs.
+
+| Reader | Extract (s) | Speed vs 7-Zip | ZIPs (MiB) | Range (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 7-Zip | 1.334 | Baseline | 151.85 | 1.277–1.687 |
+| UltraZip | **0.621** | +114.9% | 151.85 | 0.545–1.337 |
+| WinRAR | 2.395 | −44.3% | 151.85 | 2.288–2.473 |
+
+**Range** shows the lowest and highest observed total seconds across the five rounds. The main time estimates sum the medians for each input and operation. Those estimates can differ from an individual round. Bold values mark the shortest times or smallest files.
+
+<details>
+<summary>See all default and Fast measurements, including results for individual workloads</summary>
+
+#### Default settings
+
+| Program and format | Create (s) | Extract (s) | Total (s) | Speed vs 7-Zip ZIP | Total MiB | Range (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 7-Zip ZIP | 4.832 | 1.389 | 6.221 | Baseline | 148.65 | 6.038–6.783 |
+| UltraZip ZIP | 1.027 | 0.608 | 1.635 | +280.4% | 152.71 | 1.617–1.779 |
+| WinRAR ZIP | 3.666 | 2.457 | 6.124 | +1.6% | 151.01 | 5.925–6.685 |
+| 7-Zip 7z | 44.110 | 1.608 | 45.718 | −86.4% | **130.25** | 45.343–53.740 |
+| UltraZip 7z | 10.111 | 1.315 | 11.426 | −45.6% | 137.70 | 9.926–13.221 |
+| UltraZip RAR | 2.162 | 0.994 | 3.156 | +97.1% | 144.45 | 2.822–3.276 |
+| WinRAR RAR | 5.862 | 1.576 | 7.438 | −16.4% | 136.06 | 7.193–8.665 |
+| UltraZip BETLOG | **0.365** | **0.602** | **0.966** | +543.7% | 153.58 | 0.873–1.593 |
+| UltraZip BETLOG Solid | 0.760 | 0.634 | 1.393 | +346.5% | 145.46 | 1.269–1.852 |
+
+#### Fast settings
+
+| Program and format | Create (s) | Extract (s) | Total (s) | Speed vs 7-Zip ZIP | Total MiB | Range (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 7-Zip ZIP | 1.286 | 1.313 | 2.599 | Baseline | 153.97 | 2.567–2.762 |
+| UltraZip ZIP | 0.566 | 0.607 | 1.172 | +121.6% | 186.20 | 1.175–1.469 |
+| WinRAR ZIP | 3.222 | 2.288 | 5.510 | −52.8% | 155.40 | 5.231–6.024 |
+| 7-Zip 7z | 2.137 | 0.763 | 2.900 | −10.4% | **140.38** | 2.719–3.738 |
+| UltraZip 7z | 2.447 | 1.313 | 3.760 | −30.9% | 141.96 | 3.546–4.246 |
+| UltraZip RAR | 1.697 | 0.944 | 2.641 | −1.6% | 147.68 | 2.421–3.047 |
+| WinRAR RAR | 2.577 | 1.730 | 4.307 | −39.7% | 150.02 | 4.055–5.092 |
+| UltraZip BETLOG | **0.318** | 0.611 | 0.929 | +179.8% | 160.14 | 0.896–2.555 |
+| UltraZip BETLOG Solid | 0.328 | **0.564** | **0.892** | +191.4% | 155.35 | 0.787–1.115 |
+
+#### Workload breakdown
+
+Each cell shows **combined seconds / size in MiB**. The best values use unrounded measurements. A small difference on random data can reflect only archive headers.
+
+**Default**
+
+| Program and format | Project | Random | Mixed | Silesia |
+| --- | ---: | ---: | ---: | ---: |
+| 7-Zip ZIP | 0.233 / 0.97 | 0.418 / 64.00 | 0.734 / 21.08 | 4.836 / 62.60 |
+| UltraZip ZIP | 0.098 / 1.01 | 0.425 / 64.02 | 0.383 / 21.66 | 0.730 / 66.02 |
+| WinRAR ZIP | 0.630 / 1.01 | 1.267 / 64.01 | 1.320 / 21.51 | 2.907 / 64.48 |
+| 7-Zip 7z | 0.286 / **0.87** | 4.985 / 64.00 | 10.280 / 18.07 | 30.167 / **47.30** |
+| UltraZip 7z | 0.390 / 0.90 | 2.179 / 64.00 | 1.015 / 19.00 | 7.841 / 53.79 |
+| UltraZip RAR | 0.138 / 0.97 | 0.205 / **64.00** | 0.594 / 20.48 | 2.219 / 59.01 |
+| WinRAR RAR | 0.481 / 0.97 | 1.794 / 64.00 | 1.228 / 19.38 | 3.934 / 51.71 |
+| UltraZip BETLOG | **0.092** / 1.06 | 0.180 / 64.01 | **0.342** / **17.46** | **0.352** / 71.05 |
+| UltraZip BETLOG Solid | 0.106 / 0.97 | **0.164** / 64.00 | 0.432 / 20.17 | 0.692 / 60.31 |
+
+**Fast**
+
+| Program and format | Project | Random | Mixed | Silesia |
+| --- | ---: | ---: | ---: | ---: |
+| 7-Zip ZIP | 0.193 / 0.99 | 0.405 / 64.00 | 0.392 / 21.98 | 1.609 / 67.00 |
+| UltraZip ZIP | 0.087 / 1.21 | 0.313 / 67.50 | **0.313** / 27.72 | 0.459 / 89.77 |
+| WinRAR ZIP | 0.578 / 1.02 | 1.145 / 64.01 | 0.986 / 22.40 | 2.802 / 67.97 |
+| 7-Zip 7z | 0.219 / 0.93 | 0.968 / 64.00 | 0.570 / **19.05** | 1.144 / **56.39** |
+| UltraZip 7z | 0.222 / **0.92** | 0.987 / 64.00 | 0.624 / 19.38 | 1.927 / 57.66 |
+| UltraZip RAR | 0.133 / 1.02 | 0.197 / **64.00** | 0.566 / 20.10 | 1.744 / 62.56 |
+| WinRAR RAR | 0.462 / 1.05 | 0.955 / 64.00 | 1.105 / 21.37 | 1.785 / 63.59 |
+| UltraZip BETLOG | **0.086** / 1.07 | 0.167 / 64.01 | 0.343 / 20.08 | 0.333 / 74.97 |
+| UltraZip BETLOG Solid | 0.096 / 1.06 | **0.149** / 64.00 | 0.341 / 20.35 | **0.306** / 69.94 |
+
+</details>
+
+### Workloads and method
+
+All three programs processed the same four folders, once per configuration per trial. Each timed job started a new process on Windows 11 Pro build 26300 with a Core i7-13700K, 24 logical processors, 96 GiB of RAM and an RTX 5090. The tested programs were UltraZip 0.8.0 in release mode, 7-Zip 26.02 x64 and WinRAR 7.20 beta 3 x64. We used automatic worker and device selection. No run used a password or forced CUDA.
+
+| Workload | Files | MiB | Contents |
+| --- | ---: | ---: | --- |
+| Project | 68 | 1.59 | [Pinned Git snapshot](https://github.com/hacksider/ultrazip/tree/17defa4b0aea35b0e271c509dd7aa6a0729d54de) with code, documentation, PNGs and previous results |
+| Random | 4 | 64.00 | Four 16 MiB files of pseudorandom bytes from Python seed 93381 |
+| Mixed | 64 | 64.00 | Equal parts synthetic HTTP logs, JSON, patterned binary and pseudorandom bytes using seed 87278 |
+| Silesia | 12 | 202.12 | The complete [Silesia corpus](https://mattmahoney.net/dc/silesia.html), including text, software, databases and images |
+
+- The run order changes in every round with a fixed random seed. Five trials per workload covered nine writer and reader pairs at each of two settings, plus three readers of a shared ZIP. That made **360 creations and 420 extractions**. Each trial used a new archive and a new extraction folder. An independent SHA-256 and path check followed each extraction, outside the timer.
+- For each input we took the median of five creation times, the median of five extraction times and the median output size. The totals add those measurements across the four inputs. This estimates doing each backup once and restoring it once. Large or slow jobs contribute more elapsed time. The project tree also shows startup and small-file costs. We excluded the joined version of Mixed because it repeats the same data.
+- A speed change uses **100 × (baseline seconds ÷ measured seconds − 1)**. Each chart in this section compares with 7-Zip ZIP at the matching setting. The ZIP chart compares all three programs in the same format. For the last ZIP panel only extraction is timed. All numbers are rounded after the calculation. A 100% speed gain means half the time.
+- Both charts use zero-based bars and a common scale within each image. In the overview, longer bars mean faster combined throughput. In the ZIP breakdown, shorter bars mean less elapsed time. The purple and green segments show creation and extraction time. The reference ZIPs were written once per workload with Python 3.13.12 **zipfile** and Deflate level 6.
+- Process launch, disk I/O, metadata and each program’s own default verification are inside the timer. Filesystem caches remained enabled. These results reflect this PC and these files. Different dictionary sizes, defaults and startup costs make this an application comparison. It does not isolate codec performance or compare at equal output size. Small timing differences may be noise.
+
+### Commands and reproducibility
+
+| Application | Default creation | Fast creation | Reader |
+| --- | --- | --- | --- |
+| UltraZip | `ultrazip create created.ext input` with `--solid` for BETLOG Solid | Add `--level fast` | `ultrazip extract created.ext -o out` |
+| 7-Zip | `7z a created.ext input` | Add `-mx=1` | `7z x created.ext -oout -y` |
+| WinRAR ZIP | `WinRAR a -cfg- -y -ibck -ri8 -inul -afzip created.zip input` | Add `-m1` | `WinRAR x -cfg- -y -ibck -ri8 -inul created.zip out\` |
+| WinRAR RAR | `Rar a -cfg- -y -idq created.rar input` | Add `-m1` | `Rar x -cfg- -y -idq created.rar out\` |
+
+WinRAR’s ZIP test runs the Windows program minimized to the tray. Its launch time affects short jobs. The RAR test runs the console program. An [initial run](benchmarks/overall-background.csv) revealed that **-ibck** alone gave WinRAR ZIP Idle priority (base 4). We measured Normal priority (base 8) with **-ibck -ri8** and repeated the entire suite for every app. The charts use only this second run. The initial timings remain available for inspection. WinRAR’s **-cfg-** skips saved configuration. Each tool uses its own preset definitions. [7-Zip](https://www.7-zip.org/) extracts RAR and creates ZIP and 7z. [WinRAR](https://www.win-rar.com/faq0.html) creates RAR and ZIP. BETLOG requires UltraZip.
+
+Build UltraZip in release mode, install both reference programs and download [silesia.zip](https://mattmahoney.net/dc/silesia.zip) into **target/**. The script verifies its SHA-256 before use. Git history must include the pinned project snapshot. From the repository root, run the following in PowerShell.
+
+~~~powershell
+python tools/compare.py --silesia target/silesia.zip
+python -m pip install resvg-py==0.6.0
+python tools/compare_report.py --csv target/benchmarks/overall.csv --out target/charts --svg
+~~~
+
+To use the same UltraZip release, pass **--exe** followed by a saved 0.8.0 CLI to **compare.py**. To redraw the published PNGs directly, run **python tools/compare_report.py**. **python tools/test_comparison.py** verifies coverage, aggregation and percentage calculations. The [full CSV](benchmarks/overall.csv) records every measurement, including trial order, input size, archive bytes and elapsed seconds.
+
+## Earlier tests with UltraZip 0.7.4
+
 These tests compare UltraZip **0.7.4**, 7-Zip and WinRAR on one PC. They measure complete archive jobs. Each program reads its own output in the main tables. The [reader comparison](#reading-identical-archives) also times multiple programs extracting **the same archive**. Lower times and sizes are better. Higher throughput is better.
 
 ### How to read the percentages
