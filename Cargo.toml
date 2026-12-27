@@ -1,0 +1,60 @@
+[package]
+name = "ultrazip"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+description = "Fast desktop and command-line archive manager"
+default-run = "ultrazip-desktop"
+
+[[bin]]
+name = "ultrazip"
+path = "src/main.rs"
+
+[[bin]]
+name = "ultrazip-desktop"
+path = "src/desktop/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop", "cuda"]
+desktop = ["dep:eframe", "dep:egui-phosphor", "dep:rfd", "dep:open"]
+cuda = ["dep:cudarc"]
+
+[dependencies]
+anyhow = "1"
+bzip2 = "0.6"
+clap = { version = "4", features = ["derive"] }
+cudarc = { version = "0.19.10", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12000"] }
+eframe = { version = "0.33.3", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+egui-phosphor = { version = "0.11", optional = true }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+lz4_flex = "0.14"
+lzma-rust2 = "0.27"
+open = { version = "5", optional = true }
+rars = "0.13.6"
+rayon = "1"
+rfd = { version = "0.17", optional = true }
+rpassword = "7"
+sevenz-rust2 = { version = "0.30", features = ["deflate", "lz4", "zstd"] }
+tar = "0.4"
+tempfile = "3"
+time = "0.3"
+twox-hash = { version = "2", default-features = false, features = ["xxhash32"] }
+walkdir = "2"
+zeroize = "1"
+zip = "9.10.1"
+zstd = { version = "0.14", features = ["zstdmt"] }
+
+[build-dependencies]
+cc = "1"
+winresource = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader"] }
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 1

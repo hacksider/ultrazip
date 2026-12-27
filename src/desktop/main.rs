@@ -1,0 +1,536 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+#[path = "../icon.rs"]
+mod icon;
+mod ui;
+mod workspace;
+
+use eframe::egui::{self, *};
+use egui_phosphor::regular as glyph;
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, TryRecvError},
+    },
+    time::{Duration, Instant},
+};
+use ui::*;
+use ultrazip::{Action, Device, Entry, Format, Job, Level, MIB, Progress, Report};
+use zeroize::{Zeroize, Zeroizing};
+
+fn main() -> eframe::Result {
+    let icon = IconData {
+        rgba: icon::pixels(),
+        width: icon::SIZE as _,
+        height: icon::SIZE as _,
+    };
+    let options = eframe::NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_inner_size([1060., 700.])
+            .with_min_inner_size([910., 648.])
+            .with_icon(Arc::new(icon)),
+        centered: true,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "UltraZip",
+        options,
+        Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)))),
+    )
+}
+
+struct Running {
+    action: Action,
+    start: Instant,
+    progress: Arc<Progress>,
+    result: Receiver<Result<Report, String>>,
+}
+
+#[derive(Default)]
+struct App {
+    extracting: bool,
+    sources: Vec<PathBuf>,
+    archive: Option<PathBuf>,
+    contents: Vec<Entry>,
+    selected: std::collections::HashSet<String>,
+    loaded: bool,
+    search: String,
+    level: Level,
+    device: Device,
+    format: Option<Format>,
+    destination: String,
+    password: Zeroizing<String>,
+    confirmation: Option<Zeroizing<String>>,
+    mismatch: bool,
+    visible: bool,
+    status: String,
+    error: bool,
+    running: Option<Running>,
+    completed: Option<PathBuf>,
+    logo: Option<TextureHandle>,
+    gpu: Option<String>,
+    gpu_rx: Option<Receiver<Option<String>>>,
+    close_after_cancel: bool,
+}
+
+fn human(bytes: u64) -> String {
+    let mut n = bytes as f64;
+    for unit in ["B", "KiB", "MiB", "GiB", "TiB"] {
+        if n < 1024. || unit == "TiB" {
+            return if unit == "B" {
+                format!("{bytes} B")
+            } else {
+                format!("{n:.1} {unit}")
+            };
+        }
+        n /= 1024.;
+    }
+    unreachable!()
+}
+
+fn action_name(action: Action) -> &'static str {
+    match action {
+        Action::Create => "Creating archive",
+        Action::List => "Reading contents",
+        Action::Test => "Verifying archive",
+        Action::Extract => "Extracting files",
+    }
+}
+
+impl App {
+    fn new(ctx: &Context) -> Self {
+        ui::setup(ctx);
+        let pixels = ColorImage::from_rgba_unmultiplied([icon::SIZE; 2], &icon::pixels());
+        let (tx, rx) = mpsc::channel();
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(ultrazip::cuda_device());
+            repaint.request_repaint();
+        });
+        let mut app = Self {
+            logo: Some(ctx.load_texture("ultrazip", pixels, TextureOptions::LINEAR)),
+            gpu_rx: Some(rx),
+            ..Default::default()
+        };
+        let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+        if !paths.is_empty() {
+            app.drop_paths(ctx, paths);
+        }
+        app
+    }
+
+    fn format(&self) -> Format {
+        self.format.unwrap_or(Format::Zip)
+    }
+
+    fn reset_status(&mut self) {
+        self.status.clear();
+        self.error = false;
+        self.completed = None;
+    }
+
+    fn fail(&mut self, message: impl ToString) {
+        self.status = message.to_string();
+        self.error = true;
+        self.completed = None;
+    }
+
+    fn switch(&mut self, extracting: bool) {
+        if self.extracting == extracting {
+            return;
+        }
+        self.reset_status();
+        self.extracting = extracting;
+        self.password.zeroize();
+        self.visible = false;
+        self.destination.clear();
+        self.search.clear();
+        if extracting {
+            if let Some(path) = &self.archive {
+                self.destination = ultrazip::extracted_path(path).display().to_string();
+            }
+        } else {
+            self.suggest_output();
+        }
+    }
+
+    fn suggest_output(&mut self) {
+        if let Some(first) = self.sources.first() {
+            let stem = if self.format().single() || first.is_dir() {
+                first.file_name()
+            } else {
+                first.file_stem()
+            }
+            .unwrap_or_default()
+            .to_string_lossy();
+            let mut output = first.with_file_name(format!("{stem}.{}", self.format().suffix()));
+            for i in 1..10000 {
+                if !output.exists() {
+                    break;
+                }
+                output = first.with_file_name(format!("{stem} ({i}).{}", self.format().suffix()));
+            }
+            self.destination = output.display().to_string();
+        }
+    }
+
+    fn change_format(&mut self, new: Format) {
+        let old = self.format();
+        if old == new {
+            return;
+        }
+        self.reset_status();
+        if !new.supports_password() && !self.password.is_empty() {
+            self.fail("Clear the password first to switch to a format without encryption.");
+            return;
+        }
+        self.format = Some(new);
+        if !new.lz4() {
+            self.device = Device::Auto;
+        }
+        let suffix = format!(".{}", old.suffix());
+        if self.destination.to_ascii_lowercase().ends_with(&suffix) {
+            self.destination
+                .truncate(self.destination.len() - suffix.len());
+            self.destination.push('.');
+            self.destination.push_str(new.suffix());
+        } else if self.destination.is_empty() {
+            self.suggest_output();
+        }
+    }
+
+    fn add(&mut self, paths: Vec<PathBuf>) {
+        self.reset_status();
+        for path in paths {
+            if !self.sources.contains(&path) {
+                self.sources.push(path);
+            }
+        }
+        if self.destination.is_empty() {
+            self.suggest_output();
+        }
+    }
+
+    fn load(&mut self, ctx: &Context, path: PathBuf) {
+        self.switch(true);
+        self.password.zeroize();
+        self.visible = false;
+        self.contents.clear();
+        self.selected.clear();
+        self.loaded = false;
+        self.search.clear();
+        self.destination = ultrazip::extracted_path(&path).display().to_string();
+        self.archive = Some(path);
+        self.start(ctx, Action::List);
+    }
+
+    fn drop_paths(&mut self, ctx: &Context, paths: Vec<PathBuf>) {
+        if paths.len() == 1
+            && paths[0].is_file()
+            && (self.extracting
+                || (self.sources.is_empty() && Format::from_path(&paths[0]).is_ok()))
+        {
+            self.load(ctx, paths[0].clone());
+        } else if self.extracting {
+            self.fail("Drop one archive here, or switch to Create to add multiple files.");
+        } else {
+            self.add(paths);
+        }
+    }
+
+    fn pick(&mut self, ctx: &Context) {
+        if self.extracting {
+            if let Some(path) = rfd::FileDialog::new().set_title("Open archive").pick_file() {
+                self.load(ctx, path);
+            }
+        } else if let Some(paths) = rfd::FileDialog::new().set_title("Add files").pick_files() {
+            self.add(paths);
+        }
+    }
+
+    fn browse(&mut self) {
+        let path = Path::new(&self.destination);
+        let mut dialog = rfd::FileDialog::new();
+        if let Some(parent) = path.parent().filter(|p| p.is_dir()) {
+            dialog = dialog.set_directory(parent);
+        }
+        let selected = if self.extracting {
+            dialog
+                .set_title("Choose parent folder for the extracted files")
+                .pick_folder()
+                .map(|folder| {
+                    if let Some(archive) = &self.archive {
+                        ultrazip::extracted_path(
+                            &folder.join(archive.file_name().unwrap_or_default()),
+                        )
+                    } else {
+                        folder.join("Extracted")
+                    }
+                })
+        } else {
+            let name = path
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| format!("Archive.{}", self.format().suffix()));
+            dialog
+                .set_title("Save archive as")
+                .set_file_name(name)
+                .save_file()
+        };
+        if let Some(path) = selected {
+            self.reset_status();
+            self.destination = path.display().to_string();
+            if !self.extracting && Format::from_path(&path).is_err() {
+                self.destination.push('.');
+                self.destination.push_str(self.format().suffix());
+            }
+        }
+    }
+
+    fn start(&mut self, ctx: &Context, action: Action) {
+        if self.running.is_some() {
+            return;
+        }
+        self.reset_status();
+        let inputs = if action == Action::Create {
+            self.sources.clone()
+        } else {
+            self.archive.iter().cloned().collect()
+        };
+        if inputs.is_empty() {
+            self.fail(if self.extracting {
+                "Choose an archive first."
+            } else {
+                "Add files or a folder first."
+            });
+            return;
+        }
+        let output = if matches!(action, Action::Create | Action::Extract) {
+            if self.destination.is_empty() {
+                self.fail("Choose an output location.");
+                return;
+            }
+            let path = PathBuf::from(&self.destination);
+            if action == Action::Create && Format::from_path(&path).ok() != Some(self.format()) {
+                self.fail(format!(
+                    "The archive name must end in .{}",
+                    self.format().suffix()
+                ));
+                return;
+            }
+            Some(path)
+        } else {
+            None
+        };
+        if action == Action::Create && !self.password.is_empty() && self.confirmation.is_none() {
+            self.visible = false;
+            self.mismatch = false;
+            self.confirmation = Some(Zeroizing::default());
+            ctx.memory_mut(|m| m.request_focus(Id::new("confirm-password")));
+            return;
+        }
+        let mut job = Job::new(action, inputs, output);
+        job.level = self.level;
+        if action == Action::Create {
+            job.device = self.device;
+        } else if action == Action::Extract {
+            job.include = self.selected.clone();
+        }
+        job.password = self.password.clone();
+        self.visible = false;
+        let (tx, rx) = mpsc::channel();
+        let repaint = ctx.clone();
+        let progress = job.progress.clone();
+        self.running = Some(Running {
+            action,
+            start: Instant::now(),
+            progress,
+            result: rx,
+        });
+        std::thread::spawn(move || {
+            let result = job.run().map_err(|e| format!("{e:#}"));
+            let _ = tx.send(result);
+            repaint.request_repaint();
+        });
+    }
+
+    fn poll(&mut self, ctx: &Context) {
+        if let Some(rx) = &self.gpu_rx
+            && let Ok(gpu) = rx.try_recv()
+        {
+            self.gpu = gpu;
+            self.gpu_rx = None;
+        }
+        let Some(running) = &self.running else {
+            return;
+        };
+        if ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            running.progress.cancel();
+            self.close_after_cancel = true;
+        }
+        let action = running.action;
+        let result = match running.result.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(60));
+                return;
+            }
+            Err(_) => Err("The archive engine stopped unexpectedly.".to_owned()),
+        };
+        self.running = None;
+        if self.close_after_cancel {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        match result {
+            Err(e) => {
+                if action == Action::List {
+                    self.contents.clear();
+                    self.selected.clear();
+                    self.loaded = false;
+                }
+                self.fail(e);
+            }
+            Ok(report) => {
+                let secs = report.elapsed.as_secs_f64();
+                let speed = report.plain_bytes as f64 / MIB as f64 / secs;
+                let stats = format!(
+                    "{secs:.2} s  ·  {speed:.1} MiB/s  ·  {}",
+                    if report.cuda { "CUDA" } else { "CPU" }
+                );
+                self.status = match action {
+                    Action::Create => {
+                        format!("Created {}  ·  {stats}", human(report.archive_bytes))
+                    }
+                    Action::Extract => {
+                        format!("Extracted {}  ·  {stats}", human(report.plain_bytes))
+                    }
+                    Action::Test => format!("Verification passed  ·  {stats}"),
+                    Action::List => format!(
+                        "Opened {} archive  ·  {}",
+                        report.format.suffix().to_uppercase(),
+                        human(report.archive_bytes)
+                    ),
+                };
+                if action != Action::Create {
+                    self.contents = report.entries;
+                    self.loaded = true;
+                }
+                if let Some(path) = report.output {
+                    self.completed = if action == Action::Create {
+                        path.parent().map(Path::to_owned)
+                    } else {
+                        Some(path)
+                    };
+                    self.password.zeroize();
+                }
+            }
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.poll(ctx);
+        if self.running.is_none() && self.confirmation.is_none() {
+            let paths: Vec<_> = ctx.input(|i| {
+                i.raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|d| d.path.clone())
+                    .collect()
+            });
+            if !paths.is_empty() {
+                self.drop_paths(ctx, paths);
+            }
+            if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::O)) {
+                self.switch(true);
+                self.pick(ctx);
+            }
+        }
+        CentralPanel::default()
+            .frame(Frame::NONE.fill(BG))
+            .show(ctx, |ui| {
+                let full = ui.max_rect();
+                let mut workspace = ui.new_child(UiBuilder::new().max_rect(full));
+                if self.running.is_some() {
+                    workspace.disable();
+                }
+                self.workspace(&mut workspace, full);
+                self.footer(ui, full);
+            });
+        self.confirm_password(ctx);
+        for id in ["password", "confirm-password"] {
+            if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, Id::new(id)) {
+                state.clear_undoer();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switching_format_preserves_encryption_intent() {
+        let mut app = App {
+            destination: "sample.zip".into(),
+            ..App::default()
+        };
+        app.password.push_str("test");
+        app.change_format(Format::TarGz);
+        assert!(app.error);
+        assert_eq!(app.destination, "sample.zip");
+        assert_eq!(app.password.as_str(), "test");
+        app.change_format(Format::Rar);
+        assert!(!app.error);
+        assert_eq!(app.destination, "sample.rar");
+        app.switch(true);
+        assert!(app.password.is_empty());
+    }
+
+    #[test]
+    fn encrypted_creation_requires_a_matching_confirmation() {
+        let ctx = Context::default();
+        ui::setup(&ctx);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file.txt");
+        std::fs::write(&file, "data").unwrap();
+        let mut app = App::default();
+        app.add(vec![file]);
+        app.password.push_str("example");
+        app.start(&ctx, Action::Create);
+        assert!(app.running.is_none() && app.confirmation.is_some());
+        let enter = || RawInput {
+            events: vec![Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(RawInput::default(), |ctx| app.confirm_password(ctx));
+        for text in ["mismatch", "example"] {
+            let confirmation = app.confirmation.as_mut().unwrap();
+            confirmation.clear();
+            confirmation.push_str(text);
+            ctx.memory_mut(|m| m.request_focus(Id::new("confirm-password")));
+            let _ = ctx.run(enter(), |ctx| app.confirm_password(ctx));
+            if text == "mismatch" {
+                assert!(app.running.is_none() && app.mismatch);
+            }
+        }
+        let result = app
+            .running
+            .unwrap()
+            .result
+            .recv_timeout(Duration::from_secs(15))
+            .unwrap()
+            .unwrap();
+        assert!(result.output.unwrap().is_file());
+    }
+}

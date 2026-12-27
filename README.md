@@ -1,0 +1,80 @@
+# UltraZip 0.1.0
+
+UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip.
+
+## Desktop
+
+Open **ultrazip-desktop.exe** in the portable folder.
+
+- **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt a ZIP, RAR, or 7z.
+- **Extract** — Drop an archive onto the window or press **Ctrl+O**. For encrypted names, enter the password and press Enter. For encrypted contents, enter the password before testing or extracting.
+- **Choose files** — Filter the list and check files or folders to extract only those entries. With nothing checked, **Extract all** restores the whole archive. Filtering alone never changes the selection.
+- **Test** decodes and checks the archive without creating output files. **Show folder** opens the destination after a successful operation.
+
+Dropping one recognized archive into an empty window opens it. To put an existing archive inside another one, use **Add files**. Outputs must be new files or folders. The folder picker for extraction selects the parent of a new folder. The destination field is editable.
+
+## Formats
+
+| Archive or stream | Create, list, test and extract | Password support |
+| --- | --- | --- |
+| RAR | Writes RAR 5. Reads modern and legacy RAR, including solid archives and split sets opened from the first part. | Encrypts names and data |
+| ZIP | Deflate with ZIP64 for large entries. Reads ZIP-based containers such as JAR, APK, EPUB and CBZ. | Writes AES-256. Reads AES and traditional ZipCrypto. ZIP names stay visible. |
+| 7z | LZMA2 with independent groups | Encrypts names and data |
+| TAR | .tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .tar.lz4 | None |
+| Single files | .gz, .bz2, .xz, .zst, .lz4 | None |
+
+The reader also recognizes .tgz, .tbz, .tbz2, .txz, .tzst, .zstd, .cbr and .zipx extensions. Actual codec support determines whether an individual file can be decoded. Use the compound .tar.* extension to unpack a compressed TAR in one step. A single-file stream restores the archive name without the compression suffix. Its size might be unknown until decoded. Large gzip and bzip2 outputs use concatenated members, which require a reader that supports multiple members.
+
+## Command line
+
+Run these examples from PowerShell in the portable folder. Substitute your paths.
+
+~~~powershell
+.\ultrazip.exe info
+.\ultrazip.exe create backup.rar .\Photos .\Notes -p
+.\ultrazip.exe list backup.rar -p
+.\ultrazip.exe test backup.rar -p
+.\ultrazip.exe extract backup.rar -o .\Restored -p
+.\ultrazip.exe extract backup.rar -o .\Selected --include "Photos/trip.jpg" --include Notes -p
+.\ultrazip.exe create share.zip .\Documents --level fast
+.\ultrazip.exe create compact.7z .\Documents --level best
+.\ultrazip.exe create backup.tar.zst .\Projects -j 8
+.\ultrazip.exe create data.tar.lz4 .\Data --device cuda
+.\ultrazip.exe extract download.zip --max-bytes 10737418240
+~~~
+
+- Commands have short aliases **a**, **l**, **t**, and **x**. Use **--help** on a command for its options.
+- **-p** prompts without echo. **--password-stdin** reads one line from a pipe. There is no argument for a literal password. Use the original password to decrypt. UltraZip cannot recover a forgotten password.
+- **--include** accepts exact, case-sensitive paths from **list**, including explicit directory entries. Directories include their descendants. Some codecs must still decode other entries to reach the selected data.
+- **--level** accepts **fast**, **balanced** (default), and **best**. These are effort presets. The smallest result depends on the data. TAR stores files and LZ4 uses one speed-oriented setting.
+- The command returns a nonzero status on failure. An asterisk in a listing marks encrypted contents. Listing visible metadata does not verify a password.
+
+## Performance
+
+The engine detects the logical CPU count. **-j** sets the worker budget. Individual codecs may use fewer workers or their own I/O and helper threads. ZIP uses parallel compression groups and independent file readers. RAR uses the Rust [rars](https://docs.rs/rars/0.13.6/rars/) encoder and decoder, with the expensive filter search reserved for Best. 7z, XZ and Zstandard limit concurrent memory-heavy work. Use **TAR.ZST** for fast general backups and **ZIP** for wide compatibility.
+
+**CUDA** accelerates creation of .lz4 and .tar.lz4 only. The embedded GPU kernel writes standard independent LZ4 blocks. Auto prefers CPU on systems with more than four workers or less than 256 MiB of input. Otherwise it tries CUDA and falls back to CPU. Explicit CUDA reports an error if unavailable. CPU decoding works on either output. No GPU is required to use UltraZip.
+
+## Extraction and limits
+
+- Extraction writes into a temporary sibling directory. It publishes the result after decoding and verification. Failed operations and cooperative cancellation clean up the staging area. A forced termination or power failure can leave temporary files.
+- Absolute paths, parent traversal, Windows device names, alternate data streams, unsafe links and case-insensitive name collisions are rejected. Source trees must use ordinary files and directories with Unicode names. Filesystem links, Windows reparse points, special files, permissions, ownership and extended attributes are outside the portable backup model.
+- Regular-file modification times are restored when available, subject to each format’s precision and time zone conventions. A standalone compressed stream carries no directory tree.
+- Limits include 1,000,000 entries, 512 path components and a default 1 TiB expanded data ceiling. Use **--max-bytes** for a smaller limit. The declared archive size is checked even for partial selections. Check available disk space first. Limits are not a sandbox for hostile files.
+- RAR sets must be together with their original volume names. Writing split archives, recovery/repair, updating existing archives in place, and split 7z or ZIP archives are unsupported.
+
+## Build and verify
+
+The repository pins Rust 1.98.1. Windows builds require the MSVC C++ build tools and Windows SDK. CUDA builds use **nvcc** on PATH to embed PTX for compute capability 7.5 or later. With no compatible compiler, the build warns and produces the CPU version. A compatible NVIDIA driver is required at runtime only for GPU compression.
+
+~~~powershell
+cargo build --release --locked
+cargo run --release --locked
+cargo run --release --locked --bin ultrazip -- info
+cargo build --release --locked --no-default-features
+cargo test --release --locked
+cargo clippy --release --locked --all-targets -- -D warnings
+cargo fmt --all -- --check
+~~~
+
+The default build creates **target/release/ultrazip-desktop.exe** and **target/release/ultrazip.exe**. The no-default-features build creates the CPU-only CLI.
