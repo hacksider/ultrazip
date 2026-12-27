@@ -1,0 +1,4 @@
+# Make the portable Windows executables independent of a separately
+# installed VC++ Redistributable. CUDA remains a runtime driver option.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

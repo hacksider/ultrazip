@@ -1,10 +1,10 @@
-# UltraZip 0.2.1
+# UltraZip 0.3.0
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip. See the [performance comparison with 7-Zip and WinRAR](BENCHMARKS.md) for measured speed and archive sizes.
 
 ## Desktop
 
-Open **ultrazip-desktop.exe** in the portable folder.
+For Windows x64, run the versioned **-setup.exe** to install UltraZip for your account. It adds a Start menu entry and offers a desktop shortcut. You can remove it from Installed apps. The portable ZIP contains the same programs. Extract it and open **ultrazip-desktop.exe**. Both packages are unsigned and leave file associations and PATH unchanged.
 
 - **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt a ZIP, RAR, or 7z.
 - **Extract** — Drop an archive onto the window or press **Ctrl+O**. For encrypted names, enter the password and press Enter. For encrypted contents, enter the password before testing or extracting.
@@ -70,7 +70,7 @@ The engine detects the logical CPU count. **-j** sets the worker budget. Individ
 
 ## Build and verify
 
-The repository pins Rust 1.98.1. Windows builds require the MSVC C++ build tools and Windows SDK. CUDA builds use **nvcc** on PATH to embed PTX for compute capability 7.5 or later. With no compatible compiler, the build warns and produces the CPU version. A compatible NVIDIA driver is required at runtime only for GPU compression.
+The repository pins Rust 1.98.1. Windows builds require the MSVC C++ build tools and Windows SDK. The Windows binaries link the C runtime statically. Builds include the LZ4 CUDA kernel as PTX for compute capability 7.5 or later. A matching NVIDIA driver is required at runtime only for GPU compression. The compiler uses the checked-in PTX when the kernel source matches its recorded hash. To recompile it locally, set **ULTRAZIP_REBUILD_PTX=1** and put **nvcc** on PATH.
 
 ~~~powershell
 cargo build --release --locked
@@ -85,3 +85,9 @@ cargo fmt --all -- --check
 The default build creates **target/release/ultrazip-desktop.exe** and **target/release/ultrazip.exe**. The no-default-features build creates the CPU-only CLI.
 
 For independent compatibility checks, install Python 3.10+, WinRAR and 7-Zip, then run **python tools/interoperability.py**. It also checks Windows MakeCab, the LZ4 and Zstandard commands, Python Brotli and CUDA when available. The reference tools receive a public test password only.
+
+### Windows packages
+
+Use **python tools/package.py** for the portable ZIP. With Inno Setup 6 installed, **python tools/package.py --installer** also builds the Windows installer and verifies installation, file hashes, the installed CLI and removal in a temporary directory. Results in **dist/** include a SHA-256 checksum file. The package names and Windows resources follow the Cargo version.
+
+Start a new app at **0.1.0**. Give each commit its own version. Run **python tools/version.py feature** or **python tools/version.py patch**, then **python tools/version.py check --against HEAD** before committing. The feature digit rolls from 9 to 0 and increments the major number. Feature releases reset the patch number.

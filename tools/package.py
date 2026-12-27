@@ -1,0 +1,136 @@
+"""Build a portable, versioned Windows bundle from the locked Rust project."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import zipfile
+from version import current
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = "x86_64-pc-windows-msvc"
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def notices(packages, output):
+    """Collect manifests, attribution, and the notice files shipped in crates."""
+    with output.open("w", encoding="utf-8") as dest:
+        for package in sorted(packages, key=lambda p: (p["name"], p["version"])):
+            if package["source"] is None:
+                continue
+            root = Path(package["manifest_path"]).parent
+            print("=" * 72, file=dest)
+            print(package["name"], package["version"], file=dest)
+            print(package["repository"] or "", file=dest)
+            print(*package["authors"], sep="\n", file=dest)
+            print(package["license"] or "", file=dest)
+            texts = {p for p in root.iterdir() if p.is_file() and p.name.lower().startswith(
+                ("license", "licence", "notice", "copying", "unlicense", "copyright"))}
+            if package["license_file"]:
+                texts.add(root / package["license_file"])
+            if package["name"] == "epaint_default_fonts":
+                texts.update((root / "fonts").glob("*.txt"))
+            for path in sorted(texts):
+                print(f"\n{path.name}\n", file=dest)
+                print(path.read_text(encoding="utf-8", errors="replace"), file=dest)
+
+
+def build_installer(folder, version, icon):
+    candidates = [shutil.which("ISCC.exe")]
+    for root in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        directory = Path(os.environ.get(root, ""))
+        if root == "LOCALAPPDATA":
+            directory /= "Programs"
+        candidates.append(directory / "Inno Setup 6" / "ISCC.exe")
+    iscc = next((p for p in candidates if p and Path(p).is_file()), None)
+    if not iscc:
+        raise SystemExit("Install Inno Setup 6 or add ISCC.exe to PATH.")
+    subprocess.run([iscc, "/Qp", f"/DAppVersion={version}", f"/DBundleDir={folder}",
+                    f"/DAppIcon={icon}", ROOT / "installer/UltraZip.iss"], check=True)
+    return folder.parent / f"{folder.name}-setup.exe"
+
+
+def smoke_test(setup, files, folder, version):
+    # A separate AppId suppresses normal registration and shortcuts. Test
+    # both installer and uninstaller in a fresh, disposable directory.
+    with tempfile.TemporaryDirectory(dir=ROOT / "target", prefix="setup test ") as temp:
+        dest = Path(temp) / "UltraZip"
+        flags = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+        subprocess.run([setup, *flags, "/SP-", "/NOICONS", "/ULTRAZIPTEST=1", f"/DIR={dest}"],
+                       check=True, timeout=120)
+        installed = dest / "ultrazip.exe"
+        for file in files:
+            if digest(dest / file.relative_to(folder)) != digest(file):
+                raise RuntimeError(f"Installed file differs from portable copy: {file.name}")
+        if subprocess.check_output([installed, "--version"], text=True).strip() != "ultrazip " + version:
+            raise RuntimeError("Unexpected installed version")
+        subprocess.run([dest / "unins000.exe", *flags], check=True, timeout=120)
+        if any((dest / p.relative_to(folder)).exists() for p in files):
+            raise RuntimeError("Uninstaller left application files behind")
+        print("Install, file hashes, CLI version and uninstall verified")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--installer", action="store_true", help="Also build and verify the Windows setup EXE.")
+    args = parser.parse_args()
+    os.chdir(ROOT)
+    rust = subprocess.check_output(["rustc", "-vV"], text=True)
+    if f"host: {TARGET}" not in rust:
+        raise SystemExit(f"Run the Windows bundle build on {TARGET}.")
+    build = subprocess.check_output(["cargo", "build", "--locked", "--release",
+                                     "--message-format=json-render-diagnostics"])
+    metadata = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--locked", "--filter-platform", TARGET, "--format-version", "1"]))
+    project = next(p for p in metadata["packages"] if p["id"] == metadata["resolve"]["root"])
+    version = project["version"]
+    if current() != version:
+        raise RuntimeError("Release version mismatch")
+    events = (json.loads(line) for line in build.splitlines())
+    out = next(Path(e["out_dir"]) for e in events
+               if e["reason"] == "build-script-executed" and e["package_id"] == project["id"])
+    binaries = Path(metadata["target_directory"]) / "release"
+    name = f"UltraZip-{version}-windows-x64"
+    folder = ROOT / "dist" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    files = []
+    for source in (binaries / "ultrazip-desktop.exe", binaries / "ultrazip.exe",
+                   ROOT / "README.md", ROOT / "BENCHMARKS.md"):
+        files.append(Path(shutil.copy2(source, folder)))
+    results = folder / "benchmarks"
+    results.mkdir(exist_ok=True)
+    for source in sorted((ROOT / "benchmarks").glob("*.csv")):
+        files.append(Path(shutil.copy2(source, results)))
+    files.append(folder / "THIRD_PARTY.txt")
+    notices(metadata["packages"], files[-1])
+    sums = folder / "SHA256SUMS.txt"
+    sums.write_text("".join(f"{digest(p)}  {p.relative_to(folder).as_posix()}\n" for p in files),
+                    encoding="utf-8")
+    files.append(sums)
+    archive = folder.parent / f"{name}.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+        for path in files:
+            bundle.write(path, path.relative_to(folder.parent).as_posix())
+    with zipfile.ZipFile(archive) as bundle:
+        if bundle.testzip() is not None:
+            raise RuntimeError("Bundle CRC verification failed")
+    subprocess.run([folder / "ultrazip.exe", "test", archive], check=True)
+    outputs = [archive]
+    if args.installer:
+        setup = build_installer(folder, version, out / "ultrazip.ico")
+        smoke_test(setup, files, folder, version)
+        outputs.append(setup)
+    checksums = folder.parent / f"{name}-SHA256SUMS.txt"
+    checksums.write_text("".join(f"{digest(path)}  {path.name}\n" for path in outputs),
+                         encoding="utf-8")
+    print(checksums.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    main()
