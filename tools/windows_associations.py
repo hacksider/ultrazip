@@ -1,6 +1,7 @@
 """Exercise the installer in unique test-only Windows Shell classes."""
 import ctypes
 from pathlib import Path
+import sys
 import uuid
 import winreg
 
@@ -8,6 +9,23 @@ CLASSES = r"Software\Classes" + "\\"
 TEST_PRODUCT = "UltraZipTest"
 OTHER_APP = "Other.TestReader"
 OTHER_ICON = r"C:\OtherTestReader\custom.ico,0"
+MENU_CLASS = "{1881ECEB-46A5-4CDF-8DA5-E7A3280823A2}"
+
+
+def check_dll(path):
+    """Activate the installed DLL in a disposable process without registering it globally."""
+    server = ctypes.WinDLL(str(path))
+    require(server.DllCanUnloadNow(), 0)
+    factory = ctypes.c_void_p()
+    get_class = server.DllGetClassObject
+    get_class.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
+    iid = uuid.UUID("00000001-0000-0000-C000-000000000046")  # IClassFactory
+    require(get_class(uuid.UUID(MENU_CLASS).bytes_le, iid.bytes_le, ctypes.byref(factory)), 0)
+    require(server.DllCanUnloadNow(), 1)
+    table = ctypes.cast(factory, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    release = ctypes.WINFUNCTYPE(ctypes.c_uint, ctypes.c_void_p)(table[2])
+    require(release(factory), 0)
+    require(server.DllCanUnloadNow(), 0)
 
 
 def query(extension, field):
@@ -48,6 +66,20 @@ class Registration:
         self.progid = "UltraZip.Betlog." + suffix
         self.icon = self.ext + r"\DefaultIcon"
         self.open_with = self.ext + r"\OpenWithProgids"
+        self.menu_keys = [suffix + "\\" + kind + r"\shell\UltraZip.Archive" for kind in ("*", "Directory")]
+        self.handler = suffix + "\\CLSID\\" + MENU_CLASS
+
+    def check_menu(self, version, enabled=True):
+        server = self.handler + r"\InprocServer32"
+        dll = self.directory / f"UltraZip-{version}-explorer.dll"
+        require(value(server), str(dll) if enabled else None)
+        require(value(server, "ThreadingModel"), "Apartment" if enabled else None)
+        icon = f'"{self.directory / "assets" / "ultrazip.ico"}",0'
+        for key in self.menu_keys:
+            for name, expected in [("MUIVerb", "UltraZip"), ("Icon", icon),
+                                   ("ExplorerCommandHandler", MENU_CLASS),
+                                   ("MultiSelectModel", "Player"), ("NeverDefault", "")]:
+                require(value(key, name), expected if enabled else None)
 
     def simulate_customization(self):
         for key, data in [(self.ext, OTHER_APP), (self.icon, OTHER_ICON)]:
@@ -75,6 +107,18 @@ class Registration:
 
     def cleanup(self):
         # Only keys with a newly generated test suffix, never real associations.
+        suffix = self.directory.name
+        for key in [self.handler + r"\InprocServer32", self.handler, *self.menu_keys]:
+            while key.startswith(suffix + "\\"):
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, CLASSES + key)
+                except (FileNotFoundError, PermissionError):
+                    pass
+                key = key.rsplit("\\", 1)[0]
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, CLASSES + suffix)
+        except FileNotFoundError:
+            pass
         for key in (self.icon, self.open_with, self.ext, self.progid + r"\shell\open\command",
                     self.progid + r"\shell\open", self.progid + r"\shell",
                     self.progid + r"\DefaultIcon", self.progid):
@@ -82,3 +126,7 @@ class Registration:
                 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, CLASSES + key)
             except FileNotFoundError:
                 pass
+
+
+if __name__ == "__main__":
+    check_dll(Path(sys.argv[1]).resolve(strict=True))

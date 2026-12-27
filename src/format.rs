@@ -139,7 +139,7 @@ impl Format {
     }
 }
 
-pub fn extracted_path(path: &Path) -> PathBuf {
+pub(crate) fn extracted_stem(path: &Path) -> String {
     let mut stem = path
         .file_stem()
         .unwrap_or_default()
@@ -148,9 +148,23 @@ pub fn extracted_path(path: &Path) -> PathBuf {
     if stem.to_ascii_lowercase().ends_with(".tar") {
         stem.truncate(stem.len() - 4);
     }
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("rar"))
+        && let Some((start, number)) = stem.to_ascii_lowercase().rsplit_once(".part")
+        && !number.is_empty()
+        && number.bytes().all(|ch| ch.is_ascii_digit())
+    {
+        stem.truncate(start.len());
+    }
     if stem.is_empty() || stem == "." || stem == ".." {
         stem = "Archive".to_owned();
     }
+    stem
+}
+
+pub fn extracted_path(path: &Path) -> PathBuf {
+    let stem = extracted_stem(path);
     let base = path.with_file_name(&stem);
     if !base.exists() {
         return base;

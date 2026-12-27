@@ -3,6 +3,7 @@
 mod authenticator;
 #[path = "../icon.rs"]
 mod icon;
+mod launcher;
 mod ui;
 mod workspace;
 
@@ -76,6 +77,7 @@ struct App {
     gpu: Option<String>,
     gpu_rx: Option<Receiver<Option<String>>>,
     close_after_cancel: bool,
+    extract_when_listed: bool,
 }
 
 fn human(bytes: u64) -> String {
@@ -117,10 +119,7 @@ impl App {
             gpu_rx: Some(rx),
             ..Default::default()
         };
-        let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-        if !paths.is_empty() {
-            app.drop_paths(ctx, paths);
-        }
+        app.launch(ctx, std::env::args_os().skip(1));
         app
     }
 
@@ -160,21 +159,7 @@ impl App {
     }
 
     fn suggest_output(&mut self) {
-        if let Some(first) = self.sources.first() {
-            let stem = if self.format().single() || first.is_dir() {
-                first.file_name()
-            } else {
-                first.file_stem()
-            }
-            .unwrap_or_default()
-            .to_string_lossy();
-            let mut output = first.with_file_name(format!("{stem}.{}", self.format().suffix()));
-            for i in 1..10000 {
-                if !output.exists() {
-                    break;
-                }
-                output = first.with_file_name(format!("{stem} ({i}).{}", self.format().suffix()));
-            }
+        if let Some(output) = ultrazip::explorer::suggested_archive(&self.sources, self.format()) {
             self.destination = output.display().to_string();
         }
     }
@@ -222,6 +207,7 @@ impl App {
     }
 
     fn load(&mut self, ctx: &Context, path: PathBuf) {
+        self.extract_when_listed = false;
         self.switch(true);
         self.password.zeroize();
         self.visible = false;
@@ -422,6 +408,7 @@ impl App {
             Err(_) => Err("The archive engine stopped unexpectedly.".to_owned()),
         };
         self.running = None;
+        let quick_extract = std::mem::take(&mut self.extract_when_listed);
         if self.close_after_cancel {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
@@ -466,6 +453,14 @@ impl App {
                         Some(path)
                     };
                     self.password.zeroize();
+                }
+                if quick_extract && action == Action::List && !self.close_after_cancel {
+                    if self.contents.iter().any(|entry| entry.encrypted) {
+                        self.status = "Enter the password and select Extract all.".into();
+                        ctx.memory_mut(|m| m.request_focus(Id::new("password")));
+                    } else {
+                        self.start(ctx, Action::Extract);
+                    }
                 }
             }
         }

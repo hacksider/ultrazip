@@ -39,11 +39,14 @@ CloseApplications=no
 RestartApplications=no
 
 [Tasks]
+Name: "explorermenu"; Description: "Add UltraZip to the File Explorer right-click menu"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
 Source: "{#BundleDir}\ultrazip-desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\ultrazip.exe"; DestDir: "{app}"; Flags: ignoreversion
+; A versioned DLL lets setup upgrade while an Explorer window still has the old one loaded.
+Source: "{#BundleDir}\UltraZip-{#AppVersion}-explorer.dll"; DestDir: "{app}"; Flags: replacesameversion
 Source: "{#BundleDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\BETLOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\BENCHMARKS.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -58,6 +61,25 @@ Name: "{userprograms}\UltraZip"; Filename: "{app}\ultrazip-desktop.exe"; Check: 
 Name: "{userdesktop}\UltraZip"; Filename: "{app}\ultrazip-desktop.exe"; Tasks: desktopicon; Check: not TestInstall
 
 [Registry]
+; One native cascading command handles files, folders and multiple selections.
+; Only the dedicated UltraZip command and COM class are removed on opt-out.
+Root: HKCU; Subkey: "{code:MenuKey|handler}"; ValueType: string; ValueData: "UltraZip Explorer menu"; Tasks: explorermenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "{code:MenuKey|handler}\InprocServer32"; ValueType: string; ValueData: "{app}\UltraZip-{#AppVersion}-explorer.dll"; Tasks: explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|handler}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Tasks: explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|handler}"; Flags: deletekey; Tasks: not explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|file}"; ValueType: string; ValueName: "MUIVerb"; ValueData: "UltraZip"; Tasks: explorermenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "{code:MenuKey|file}"; ValueType: string; ValueName: "ExplorerCommandHandler"; ValueData: "{code:MenuClass}"; Tasks: explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|file}"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|file}"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\assets\ultrazip.ico"",0"; Tasks: explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|file}"; ValueType: string; ValueName: "NeverDefault"; Tasks: explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|file}"; Flags: deletekey; Tasks: not explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|folder}"; ValueType: string; ValueName: "MUIVerb"; ValueData: "UltraZip"; Tasks: explorermenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "{code:MenuKey|folder}"; ValueType: string; ValueName: "ExplorerCommandHandler"; ValueData: "{code:MenuClass}"; Tasks: explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|folder}"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|folder}"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\assets\ultrazip.ico"",0"; Tasks: explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|folder}"; ValueType: string; ValueName: "NeverDefault"; Tasks: explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|folder}"; Flags: deletekey; Tasks: not explorermenu
+
 ; Use a per-user ProgID. Keep existing handlers, manual icon overrides and
 ; Windows UserChoice intact. Only an unclaimed extension gets a default.
 Root: HKCU; Subkey: "Software\Classes\{code:ArchiveClass}"; ValueType: string; ValueName: ""; ValueData: "UltraZip BETLOG archive"; Flags: uninsdeletekey
@@ -82,6 +104,24 @@ begin
   Result := 'hacksider.UltraZip';
   if TestInstall then
     Result := Result + '.IsolatedTest';
+end;
+
+function MenuClass(Param: String): String;
+begin
+  Result := '{1881ECEB-46A5-4CDF-8DA5-E7A3280823A2}';
+end;
+
+function MenuKey(Param: String): String;
+begin
+  Result := 'Software\Classes\';
+  if TestInstall then
+    Result := Result + ExtractFileName(ExpandConstant('{app}')) + '\';
+  if Param = 'handler' then
+    Result := Result + 'CLSID\' + MenuClass('')
+  else if Param = 'file' then
+    Result := Result + '*\shell\UltraZip.Archive'
+  else
+    Result := Result + 'Directory\shell\UltraZip.Archive';
 end;
 
 function ArchiveExtension(Param: String): String;

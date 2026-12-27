@@ -6,8 +6,9 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = {
-    "Cargo.toml": r'(?m)^\[package\]\nname = "ultrazip"\nversion = "([^"]+)"$',
-    "Cargo.lock": r'(?m)^\[\[package\]\]\nname = "ultrazip"\nversion = "([^"]+)"$',
+    # Older commits predate the Explorer workspace.
+    "Cargo.toml": r'(?m)^(?:\[package\]\nname = "ultrazip"|\[workspace.package\])\nversion = "([^"]+)"$',
+    "Cargo.lock": r'(?m)^\[\[package\]\]\nname = "ultrazip(?:-explorer)?"\nversion = "([^"]+)"$',
     "README.md": r'^# UltraZip ([^\n]+)\n',
 }
 
@@ -38,7 +39,7 @@ def bumped(value, kind):
 
 def version_in(name, text):
     found = re.findall(PATTERNS[name], text.replace("\r\n", "\n"))
-    if len(found) != 1:
+    if len(set(found)) != 1 or (len(found) > 1 and name != "Cargo.lock"):
         raise ValueError(f"Cannot identify one UltraZip version in {name}")
     parts(found[0])
     return found[0]
@@ -49,6 +50,11 @@ def current(root=ROOT):
               for name in PATTERNS}
     if len(set(values.values())) != 1:
         raise ValueError(f"Version mismatch in {values}")
+    if (root / "explorer/Cargo.toml").exists():
+        manifest = (root / "explorer/Cargo.toml").read_text(encoding="utf-8")
+        lock = (root / "Cargo.lock").read_text(encoding="utf-8")
+        if "version.workspace = true" not in manifest or len(re.findall(PATTERNS["Cargo.lock"], lock)) != 2:
+            raise ValueError("The Explorer DLL must share the app version and lockfile")
     return values["Cargo.toml"]
 
 
@@ -59,8 +65,10 @@ def bump(kind, root=ROOT):
         original = path.read_bytes()
         newline = "\r\n" if b"\r\n" in original else "\n"
         text = original.decode("utf-8").replace("\r\n", "\n")
-        start, end = re.search(pattern, text).span(1)
-        path.write_bytes((text[:start] + new + text[end:]).replace("\n", newline).encode("utf-8"))
+        for match in reversed(list(re.finditer(pattern, text))):
+            start, end = match.span(1)
+            text = text[:start] + new + text[end:]
+        path.write_bytes(text.replace("\n", newline).encode("utf-8"))
     return current(root)
 
 

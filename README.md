@@ -1,10 +1,10 @@
-# UltraZip 0.7.7
+# UltraZip 0.8.0
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Create, browse, test and extract 20 archive and compression formats without installing 7-Zip or WinRAR. Both interfaces use the same engine, including multithreaded compression, optional CUDA acceleration and password protection for ZIP, RAR, 7z and BETLOG.
 
-[Windows releases](https://github.com/hacksider/ultrazip/releases) · [Build an installer](https://github.com/hacksider/ultrazip/actions/workflows/windows.yml) · [Formats](#formats) · [Benchmarks](#benchmarks) · [Command line](#command-line) · [BETLOG](#betlog)
+[Windows releases](https://github.com/hacksider/ultrazip/releases) · [Build an installer](https://github.com/hacksider/ultrazip/actions/workflows/windows.yml) · [Right-click menu](#right-click-in-file-explorer) · [Formats](#formats) · [Benchmarks](#benchmarks) · [Command line](#command-line) · [BETLOG](#betlog)
 
 ## Why choose BETLOG?
 
@@ -34,6 +34,19 @@ Download the **-guide.betlog** sample from the release, then double-click it or 
 - **Track progress** in the bottom bar, or use **Cancel** to stop a running job. The droplet marks .betlog files in both views. A small lock on the droplet means that entry is encrypted inside the open archive.
 
 Dropping one recognized archive into an empty window opens it. To put an existing archive inside another one, use **Add files**. Outputs must be new files or folders. The folder picker for extraction selects the parent of a new folder. The destination field is editable.
+
+### Right-click in File Explorer
+
+Leave **Add UltraZip to the File Explorer right-click menu** checked in Setup. Right-click a file, folder or selection and open **UltraZip**. On Windows 11, use **Show more options** or press **Shift+F10** to see the [classic menu](https://blogs.windows.com/blog/2021/07/19/extending-the-context-menu-and-share-dialog-in-windows-11/). The portable build leaves Explorer unchanged.
+
+| Menu command | What happens |
+| --- | --- |
+| **Add to archive…** | Opens Create with your selection and BETLOG ready. Choose the output name, format, preset, Solid mode or password before starting. This also works for putting an existing archive inside another. |
+| **Add to "tests.betlog"**, **.zip**, **.rar** or **.7z** | Immediately compresses your selection beside the originals at Balanced settings without a password. A single folder supplies its name. Multiple files use their parent folder’s name. |
+| **Extract files…** | Opens a single archive to choose entries, supply credentials, test it or edit the destination. |
+| **Extract to "tests\\"** | Extracts the archive to a new sibling folder. Protected archives wait for you to unlock them and select **Extract all**. |
+
+The last two actions appear for one recognized archive. Start a split RAR with the first volume. UltraZip adds a number to an existing destination name to avoid overwriting it. Work runs in the desktop app with progress and cancellation. To disable these commands, run Setup again and clear the menu checkbox, or uninstall UltraZip.
 
 ## Formats
 
@@ -224,19 +237,19 @@ The repository pins Rust 1.98.1. Windows builds require the MSVC C++ build tools
 cargo build --release --locked
 cargo run --release --locked
 cargo run --release --locked --bin ultrazip -- info
-cargo build --release --locked --no-default-features
-cargo test --release --locked
-cargo clippy --release --locked --all-targets -- -D warnings
+cargo build --release --locked --no-default-features -p ultrazip
+cargo test --release --locked --workspace
+cargo clippy --release --locked --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 ~~~
 
-The default build creates **target/release/ultrazip-desktop.exe** and **target/release/ultrazip.exe**. The no-default-features build creates the CPU-only CLI.
+The default build creates **target/release/ultrazip-desktop.exe**, **target/release/ultrazip.exe** and the native Windows **ultrazip_explorer.dll**. The no-default-features command builds the CPU-only CLI. The Explorer extension passes file paths to the desktop process. It never opens or decompresses archives inside Explorer.
 
 For independent compatibility checks, install Python 3.10+, WinRAR and 7-Zip, then run **python tools/interoperability.py**. It also checks Windows MakeCab, the LZ4 and Zstandard commands, Python Brotli and CUDA when available. The reference tools receive a public test password only.
 
 ### Windows packages
 
-Use **python tools/package.py** for the portable ZIP and sample BETLOG guide. The script extracts and checks every file in the guide. With Inno Setup 6 installed, **python tools/package.py --installer** also builds the Windows installer and verifies installation, file hashes, the installed CLI and removal in temporary directories. It checks Windows Shell icon and open-command registration using disposable extensions, including existing and reassigned defaults. Results in **dist/** include a SHA-256 checksum file. The package names and Windows resources follow the Cargo version.
+Use **python tools/package.py** for the portable ZIP and sample BETLOG guide. The script extracts and checks every file in the guide. With Inno Setup 6 installed, **python tools/package.py --installer** also builds the Windows installer and verifies installation, file hashes, the installed CLI and removal in temporary directories. It checks Windows Shell icon and open-command registration using disposable extensions, including existing and reassigned defaults. The tests activate the installed Explorer DLL, switch the menu off and on during upgrades and verify cleanup using isolated registry keys. Results in **dist/** include a SHA-256 checksum file. The package names and Windows resources follow the Cargo version.
 
 Start a new app at **0.1.0**. Give each commit its own version. Run **python tools/version.py feature** or **python tools/version.py patch**, then **python tools/version.py check --against HEAD** before committing. The feature digit rolls from 9 to 0 and increments the major number. Feature releases reset the patch number.
 

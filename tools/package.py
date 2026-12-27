@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 from version import current
@@ -92,7 +93,7 @@ def smoke_test(setup, files, folder, version):
     from windows_associations import Registration
 
     flags = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ULTRAZIPTEST=1"]
-    for scenario in ("clean", "existing", "reassigned"):
+    for scenario in ("clean", "existing", "reassigned", "menu-toggle"):
         with tempfile.TemporaryDirectory(dir=ROOT / "target", prefix="setup test ") as temp:
             reg = Registration(temp)
             dest = reg.directory
@@ -100,8 +101,8 @@ def smoke_test(setup, files, folder, version):
                 if scenario == "existing":
                     reg.simulate_customization()
                 try:
-                    subprocess.run([setup, *flags, "/SP-", "/NOICONS", f"/DIR={dest}"],
-                                   check=True, timeout=120)
+                    install = [setup, *flags, "/SP-", "/NOICONS", f"/DIR={dest}"]
+                    subprocess.run(install, check=True, timeout=120)
                     installed = dest / "ultrazip.exe"
                     for file in files:
                         if digest(dest / file.relative_to(folder)) != digest(file):
@@ -109,13 +110,24 @@ def smoke_test(setup, files, folder, version):
                     if subprocess.check_output([installed, "--version"], text=True).strip() != "ultrazip " + version:
                         raise RuntimeError("Unexpected installed version")
                     reg.check_installed(custom=scenario == "existing")
+                    reg.check_menu(version)
+                    if scenario == "clean":
+                        subprocess.run([sys.executable, ROOT / "tools/windows_associations.py",
+                                        dest / f"UltraZip-{version}-explorer.dll"], check=True, timeout=30)
+                    if scenario == "menu-toggle":
+                        for enabled in (False, True):
+                            task = "explorermenu" if enabled else "!explorermenu"
+                            subprocess.run([*install, f"/MERGETASKS={task}"], check=True, timeout=120)
+                            reg.check_menu(version, enabled)
+                            reg.check_installed()
                     if scenario == "reassigned":
                         reg.simulate_customization()
                 finally:
                     uninstall = dest / "unins000.exe"
                     if uninstall.is_file():
                         subprocess.run([uninstall, *flags], check=True, timeout=120)
-                reg.check_removed(custom=scenario != "clean")
+                reg.check_removed(custom=scenario in ("existing", "reassigned"))
+                reg.check_menu(version, enabled=False)
                 if any((dest / p.relative_to(folder)).exists() for p in files):
                     raise RuntimeError("Uninstaller left application files behind")
                 print(f"Install, file hashes, CLI version, file association ({scenario}) and uninstall verified")
@@ -131,7 +143,7 @@ def main():
     rust = subprocess.check_output(["rustc", "-vV"], text=True)
     if f"host: {TARGET}" not in rust:
         raise SystemExit(f"Run the Windows bundle build on {TARGET}.")
-    build = subprocess.check_output(["cargo", "build", "--locked", "--release",
+    build = subprocess.check_output(["cargo", "build", "--workspace", "--locked", "--release",
                                      "--message-format=json-render-diagnostics"])
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--filter-platform", TARGET, "--format-version", "1"]))
@@ -150,6 +162,8 @@ def main():
     for source in (binaries / "ultrazip-desktop.exe", binaries / "ultrazip.exe",
                    ROOT / "README.md", ROOT / "BETLOG.md", ROOT / "BENCHMARKS.md"):
         files.append(Path(shutil.copy2(source, folder)))
+    dll = folder / f"UltraZip-{version}-explorer.dll"
+    files.append(Path(shutil.copy2(binaries / "ultrazip_explorer.dll", dll)))
     assets = folder / "assets"
     assets.mkdir(exist_ok=True)
     for source in (ROOT / "assets/ultrazip.png", ROOT / "assets/README.md", out / "ultrazip.ico"):

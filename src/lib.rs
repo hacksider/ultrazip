@@ -2,6 +2,7 @@ pub mod auth;
 mod betlog;
 mod cabinet;
 mod containers;
+pub mod explorer;
 mod files;
 mod format;
 mod lz4;
