@@ -34,10 +34,10 @@ pub(super) fn device() -> Option<String> {
 pub(super) struct Gpu {
     stream: Arc<CudaStream>,
     kernel: CudaFunction,
+    pack: CudaFunction,
     input: CudaSlice<u8>,
     output: CudaSlice<u8>,
     lengths: CudaSlice<u32>,
-    host: Vec<u8>,
 }
 
 impl Gpu {
@@ -50,20 +50,29 @@ impl Gpu {
         ))))?;
         Ok(Self {
             kernel: module.load_function("compress_lz4")?,
+            pack: module.load_function("pack_lz4")?,
             input: stream.alloc_zeros(BATCH)?,
             output: stream.alloc_zeros(BATCH)?,
             lengths: stream.alloc_zeros(BATCH / BLOCK)?,
-            host: vec![0; BATCH],
             stream,
         })
     }
 
-    pub(super) fn compress(&mut self, data: &[u8]) -> Result<Vec<Vec<u8>>> {
+    pub(super) fn compress(
+        &mut self,
+        data: &[u8],
+        result: &mut [u8],
+        lengths: &mut [u32],
+    ) -> Result<Vec<usize>> {
         ensure!(
             !data.is_empty() && data.len() <= BATCH,
             "Invalid CUDA batch"
         );
         let blocks = data.len().div_ceil(BLOCK);
+        ensure!(
+            result.len() == data.len() && lengths.len() == blocks,
+            "Invalid CUDA buffers"
+        );
         self.stream.memcpy_htod(data, &mut self.input)?;
         let bytes = data.len() as i32;
         let mut args = self.stream.launch_builder(&self.kernel);
@@ -82,18 +91,37 @@ impl Gpu {
         unsafe {
             args.launch(config)?;
         }
-        let lengths = self.stream.clone_dtoh(&self.lengths)?;
-        let result = &mut self.host[..data.len()];
         self.stream
-            .memcpy_dtoh(&self.output.slice(..data.len()), result)?;
+            .memcpy_dtoh(&self.lengths.slice(..blocks), lengths)?;
         self.stream.synchronize()?;
-        result
-            .chunks(BLOCK)
-            .zip(lengths)
-            .map(|(slot, n)| {
-                ensure!((n as usize) < slot.len(), "Invalid CUDA output size");
-                Ok(slot[..n as usize].to_vec())
-            })
-            .collect()
+        let mut offsets = Vec::with_capacity(blocks);
+        let mut total = 0;
+        for (slot, &len) in data.chunks(BLOCK).zip(lengths.iter()) {
+            ensure!((len as usize) < slot.len(), "Invalid CUDA output size");
+            offsets.push(total);
+            total += len as usize;
+        }
+        if total > 0 {
+            // The original input is still on the CPU. Reuse its device
+            // buffer for the packed result once compression completes.
+            let mut args = self.stream.launch_builder(&self.pack);
+            args.arg(&self.output)
+                .arg(&self.lengths)
+                .arg(&mut self.input);
+            let config = LaunchConfig {
+                grid_dim: (blocks as u32, 1, 1),
+                block_dim: (128, 1, 1),
+                shared_mem_bytes: 0,
+            };
+            // SAFETY: there is one CTA per validated length. Their exclusive
+            // prefixes yield nonoverlapping ranges totalling at most BATCH.
+            unsafe {
+                args.launch(config)?;
+            }
+            self.stream
+                .memcpy_dtoh(&self.input.slice(..total), &mut result[..total])?;
+            self.stream.synchronize()?;
+        }
+        Ok(offsets)
     }
 }

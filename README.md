@@ -1,4 +1,4 @@
-# UltraZip 0.1.0
+# UltraZip 0.1.1
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip.
 
@@ -53,7 +53,9 @@ Run these examples from PowerShell in the portable folder. Substitute your paths
 
 The engine detects the logical CPU count. **-j** sets the worker budget. Individual codecs may use fewer workers or their own I/O and helper threads. ZIP uses parallel compression groups and independent file readers. RAR uses the Rust [rars](https://docs.rs/rars/0.13.6/rars/) encoder and decoder, with the expensive filter search reserved for Best. 7z, XZ and Zstandard limit concurrent memory-heavy work. Use **TAR.ZST** for fast general backups and **ZIP** for wide compatibility.
 
-**CUDA** accelerates creation of .lz4 and .tar.lz4 only. The embedded GPU kernel writes standard independent LZ4 blocks. Auto prefers CPU on systems with more than four workers or less than 256 MiB of input. Otherwise it tries CUDA and falls back to CPU. Explicit CUDA reports an error if unavailable. CPU decoding works on either output. No GPU is required to use UltraZip.
+**LZ4** overlaps input reads with compression for jobs of at least 64 MiB. The encoder reuses two 32 MiB input buffers and one output buffer. Both CPU and GPU produce standard independent LZ4 blocks, which any compatible CPU reader can decode.
+
+**CUDA** is optional for creating .lz4 and .tar.lz4. Auto uses the CPU for more than four workers or less than 256 MiB of input. On other jobs, if the first CPU batch takes at least 12 ms to compress, Auto times that same data on CUDA. It switches for the remaining batches only if the estimate covers startup, the trial and data transfers. Auto falls back to CPU if a device operation fails. Explicit CUDA reports an error if unavailable.
 
 ## Extraction and limits
 

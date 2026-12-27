@@ -91,3 +91,22 @@ extern "C" __global__ void compress_lz4(const byte *input, byte *output, unsigne
     op += 1 + extra(lit);
     for (int i = lane; i < lit; i += 32) dst[op + i] = src[anchor + i];
 }
+
+// The host already has every raw block. Compact just the compressed payloads
+// in block order to avoid transferring incompressible bytes or unused space.
+// At most 512 lengths are needed for a 32 MiB batch.
+extern "C" __global__ void pack_lz4(const byte *slots, const unsigned *lengths, byte *packed) {
+    unsigned id = blockIdx.x, n = lengths[id];
+    if (!n) return;
+    __shared__ unsigned offset;
+    if (threadIdx.x < 32) {
+        unsigned sum = 0;
+        for (unsigned i = threadIdx.x; i < id; i += 32) sum += lengths[i];
+        for (int step = 16; step > 0; step >>= 1)
+            sum += __shfl_down_sync(FULL, sum, step);
+        if (threadIdx.x == 0) offset = sum;
+    }
+    __syncthreads();
+    for (unsigned i = threadIdx.x; i < n; i += blockDim.x)
+        packed[offset + i] = slots[id * BLOCK + i];
+}

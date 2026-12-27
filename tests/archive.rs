@@ -263,7 +263,7 @@ fn cuda_lz4_round_trip_when_available() {
     let archive = temp.path().join("blocks.lz4");
     let dest = temp.path().join("decoded");
     let mut rng = 98765_u32;
-    let data = (0..(33 * MIB + 13))
+    let data = (0..(65 * MIB + 13))
         .map(|i| {
             rng ^= rng << 13;
             rng ^= rng >> 17;
@@ -285,6 +285,37 @@ fn cuda_lz4_round_trip_when_available() {
         .run()
         .unwrap();
     assert!(fs::read(dest.join("blocks")).unwrap() == data);
+}
+
+#[test]
+fn cpu_lz4_recycles_batches_and_handles_a_short_tail() {
+    use std::io::Read;
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("input");
+    let archive = dir.path().join("data.lz4");
+    let output = dir.path().join("restored");
+    let mut file = fs::File::create_new(&input).unwrap();
+    let mut bytes = vec![0; MIB];
+    for i in 0..64 {
+        bytes.fill(i);
+        file.write_all(&bytes).unwrap();
+    }
+    file.write_all(b"end").unwrap();
+    drop(file);
+    let mut create = job(Action::Create, &input, Some(&archive), "");
+    create.device = Device::Cpu;
+    assert!(!create.run().unwrap().cuda);
+    job(Action::Extract, &archive, Some(&output), "")
+        .run()
+        .unwrap();
+    let mut restored = fs::File::open(output.join("data")).unwrap();
+    for i in 0..64 {
+        restored.read_exact(&mut bytes).unwrap();
+        assert!(bytes.iter().all(|&n| n == i));
+    }
+    bytes.clear();
+    restored.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"end");
 }
 
 #[test]
