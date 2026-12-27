@@ -1,4 +1,4 @@
-"""End-to-end archive comparison using synthetic, reproducible local data."""
+"""Compare real archive jobs on reproducible synthetic data or the Silesia corpus."""
 import argparse
 import hashlib
 import os
@@ -9,10 +9,12 @@ from statistics import median
 import subprocess
 import tempfile
 import time
+import zipfile
 
 MIB = 1024 * 1024
 ROOT = Path(__file__).resolve().parents[1]
 PROGRAMS = Path(os.environ.get("ProgramFiles", "/opt"))
+SILESIA_SHA256 = "7d1dd71bfecda66a0ca30d863ed031809f67ecf12717a60fe72c1cc39e28434e"
 
 
 def find(name, install):
@@ -42,6 +44,19 @@ def corpus(folder, mib):
         (folder / f"part-{i:04}.bin").write_bytes(data[:MIB])
 
 
+def silesia(folder, path):
+    """Read a pinned copy of the 12-file Silesia corpus without executing it."""
+    if hashlib.sha256(path.read_bytes()).hexdigest() != SILESIA_SHA256:
+        raise ValueError("Expected the silesia.zip linked in BENCHMARKS.md")
+    folder.mkdir()
+    with zipfile.ZipFile(path) as corpus_zip:
+        for entry in corpus_zip.infolist():
+            if entry.filename != Path(entry.filename).name or entry.is_dir():
+                raise ValueError("Unexpected entry in Silesia archive")
+            with corpus_zip.open(entry) as src, (folder / entry.filename).open("xb") as dst:
+                shutil.copyfileobj(src, dst)
+
+
 def hashes(folder):
     return {p.relative_to(folder): hashlib.sha256(p.read_bytes()).digest()
             for p in folder.rglob("*") if p.is_file()}
@@ -61,16 +76,22 @@ def run(args):
     if args.runs < 1 or args.mib < 1:
         raise SystemExit("Use positive values for --mib and --runs.")
     uz = args.exe.resolve()
+    args.version = subprocess.check_output([uz, "--version"], text=True).split()[-1]
     rar = find("rar", PROGRAMS / "WinRAR" / "Rar.exe")
     seven = find("7z", PROGRAMS / "7-Zip" / "7z.exe")
     if args.ultrazip_only:
         rar = seven = None
     jobs = ["-j", str(args.threads)] if args.threads else []
     print("layout,profile,tool,workers,format,operation,archive_source,median_seconds,MiB_per_s,"
-          "archive_bytes,runs_seconds", flush=True)
+          "archive_bytes,runs_seconds,source_bytes,ultrazip_version", flush=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as temp:
         cwd = Path(temp)
-        corpus(cwd / "input", args.mib)
+        if args.silesia:
+            silesia(cwd / "input", args.silesia)
+            args.layout = "silesia"
+            args.mib = sum(p.stat().st_size for p in (cwd / "input").iterdir()) / MIB
+        else:
+            corpus(cwd / "input", args.mib)
         if args.layout == "single":
             parts = sorted((cwd / "input").glob("part-*.bin"))
             with (cwd / "input" / "joined.bin").open("wb") as destination:
@@ -80,7 +101,10 @@ def run(args):
                     part.unlink()
         expected = hashes(cwd / "input")
         for fmt in args.formats:
-            writers = {"UltraZip": [uz, "create", f"ultra.{fmt}", "input", "--level", args.level, *jobs]}
+            solid = fmt == "betlog-solid"
+            filename = "solid.betlog" if solid else f"ultra.{fmt}"
+            mode = ["--solid"] if solid else []
+            writers = {"UltraZip": [uz, "create", filename, "input", "--level", args.level, *mode, *jobs]}
             if fmt == "rar" and rar:
                 speed = {"fast": ["-m1"], "best": ["-m5"]}.get(args.level, [])
                 writers["WinRAR"] = [rar, "a", "-cfg-", "-idq", *speed, "rar.rar", "input"]
@@ -89,7 +113,8 @@ def run(args):
                 writers["7-Zip"] = [seven, "a", *speed, f"seven.{fmt}", "input"]
             archives = {}
             for name, command in writers.items():
-                path = next(cwd / p for p in command if str(p).endswith("." + fmt))
+                path = cwd / filename if name == "UltraZip" else next(
+                    cwd / p for p in command if str(p).endswith("." + fmt))
                 times = []
                 for _ in range(args.runs):
                     path.unlink(missing_ok=True)
@@ -119,12 +144,14 @@ def report(name, fmt, action, source, times, args, path):
     durations = "|".join(f"{value:.6f}" for value in times)
     workers = args.threads if name == "UltraZip" and args.threads else "auto"
     print(f"{args.layout},{args.level},{name},{workers},{fmt},{action},{source},{secs:.4f},"
-          f"{args.mib / secs:.1f},{path.stat().st_size},{durations}", flush=True)
+          f"{args.mib / secs:.1f},{path.stat().st_size},{durations},{int(args.mib*MIB)},{args.version}",
+          flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mib", type=int, default=64)
+    parser.add_argument("--silesia", type=Path, help="Use a local silesia.zip in place of the synthetic --layout and --mib.")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--layout", choices=["many", "single"], default="many",
                         help="Keep one file per MiB or concatenate the same bytes into a single file.")
@@ -133,7 +160,7 @@ if __name__ == "__main__":
     parser.add_argument("--level", choices=["balanced", "fast", "best"], default="balanced")
     binary = "ultrazip.exe" if os.name == "nt" else "ultrazip"
     parser.add_argument("--exe", type=Path, default=ROOT / "target/release" / binary)
-    parser.add_argument("--formats", nargs="+", choices=["betlog", "rar", "zip", "7z", "cab", "tar", "tar.gz",
+    parser.add_argument("--formats", nargs="+", choices=["betlog", "betlog-solid", "rar", "zip", "7z", "cab", "tar", "tar.gz",
                         "tar.bz2", "tar.xz", "tar.zst", "tar.lz4", "tar.br", "tar.lzma"],
-                        default=["betlog", "rar", "zip", "7z", "tar.zst", "tar.lz4"])
+                        default=["betlog", "betlog-solid", "rar", "zip", "7z", "tar.zst", "tar.lz4"])
     run(parser.parse_args())

@@ -1,0 +1,17 @@
+layout,profile,tool,workers,format,operation,archive_source,median_seconds,MiB_per_s,archive_bytes,runs_seconds,source_bytes,ultrazip_version
+many,fast,UltraZip,auto,betlog,create,UltraZip,0.1142,560.2,25121758,0.276992|0.114237|0.078883,67108864,0.7.1
+many,fast,UltraZip,auto,betlog,extract,UltraZip,0.2833,225.9,25121758,0.407545|0.283253|0.238637,67108864,0.7.1
+silesia,fast,UltraZip,auto,betlog,create,UltraZip,0.2067,977.7,104263258,0.220984|0.203010|0.206728,211938580,0.7.1
+silesia,fast,UltraZip,auto,betlog,extract,UltraZip,0.1931,1046.8,104263258,0.193081|0.187099|0.194683,211938580,0.7.1
+many,best,UltraZip,auto,betlog-solid,create,UltraZip,0.1731,369.7,20717032,0.173120|0.197271|0.169336,67108864,0.7.1
+many,best,UltraZip,auto,betlog-solid,extract,UltraZip,0.2543,251.6,20717032,0.252003|0.268271|0.254327,67108864,0.7.1
+silesia,best,UltraZip,auto,betlog-solid,create,UltraZip,2.1607,93.5,59573231,2.235782|2.160716|2.063688,211938580,0.7.1
+silesia,best,UltraZip,auto,betlog-solid,extract,UltraZip,0.1703,1187.1,59573231,0.170265|0.153453|0.174895,211938580,0.7.1
+silesia,balanced,UltraZip,auto,zip,create,UltraZip,1.7255,117.1,69227443,1.660494|1.725454|1.747897,211938580,0.7.1
+silesia,balanced,UltraZip,auto,zip,extract,UltraZip,0.1692,1194.7,69227443,0.169180|0.164112|0.178312,211938580,0.7.1
+silesia,balanced,UltraZip,auto,7z,create,UltraZip,13.3917,15.1,56383384,13.022440|13.391656|13.511615,211938580,0.7.1
+silesia,balanced,UltraZip,auto,7z,extract,UltraZip,0.9404,214.9,56383384,1.057419|0.915472|0.940372,211938580,0.7.1
+silesia,fast,UltraZip,auto,zip,create,UltraZip,0.6602,306.2,94127136,0.660174|0.641668|0.697421,211938580,0.7.1
+silesia,fast,UltraZip,auto,zip,extract,UltraZip,0.2335,865.6,94127136,0.233511|0.194190|0.269845,211938580,0.7.1
+silesia,fast,UltraZip,auto,7z,create,UltraZip,2.1078,95.9,60433036,2.114619|1.957721|2.107807,211938580,0.7.1
+silesia,fast,UltraZip,auto,7z,extract,UltraZip,0.9781,206.6,60433036,0.944877|0.980179|0.978143,211938580,0.7.1

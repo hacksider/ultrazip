@@ -18,6 +18,36 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def build_guide(folder, version, files):
+    """Give users an unencrypted BETLOG they can double-click and extract."""
+    cli = folder / "ultrazip.exe"
+    destination = folder.parent / f"UltraZip-{version}-guide.betlog"
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as temp:
+        staging = Path(temp) / "guide"
+        restored = Path(temp) / "restored"
+        archive = Path(temp) / destination.name
+        expected = {}
+        # Stage only the known documentation files, even on repeated builds
+        # where the portable folder may contain other files.
+        for source in files:
+            if source.suffix not in (".md", ".csv", ".ico", ".png"):
+                continue
+            relative = source.relative_to(folder)
+            target = staging / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            expected[relative] = digest(source)
+        inputs = sorted({path.parts[0] for path in expected})
+        subprocess.run([cli, "create", archive, *inputs], cwd=staging, check=True)
+        subprocess.run([cli, "extract", archive, "-o", restored], check=True)
+        actual = {p.relative_to(restored): digest(p) for p in restored.rglob("*") if p.is_file()}
+        if actual != expected:
+            raise RuntimeError("The BETLOG guide does not match the packaged documentation")
+        archive.replace(destination)
+        print(f"Verified all {len(actual)} files in {destination.name}")
+    return destination
+
+
 def notices(packages, output):
     """Collect manifests, attribution, and the notice files shipped in crates."""
     with output.open("w", encoding="utf-8") as dest:
@@ -146,7 +176,7 @@ def main():
         if bundle.testzip() is not None:
             raise RuntimeError("Bundle CRC verification failed")
     subprocess.run([folder / "ultrazip.exe", "test", archive], check=True)
-    outputs = [archive]
+    outputs = [archive, build_guide(folder, version, files)]
     if args.installer:
         setup = build_installer(folder, version, assets / "ultrazip.ico")
         smoke_test(setup, files, folder, version)

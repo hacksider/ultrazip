@@ -1,0 +1,5 @@
+layout,profile,tool,workers,format,operation,archive_source,median_seconds,MiB_per_s,archive_bytes,runs_seconds,source_bytes,ultrazip_version
+silesia,best,UltraZip,auto,betlog,create,UltraZip,1.6625,121.6,65752079,1.784142|1.658639|1.662498,211938580,0.7.4
+silesia,best,UltraZip,auto,betlog,extract,UltraZip,0.1951,1035.9,65752079,0.184474|0.225566|0.195119,211938580,0.7.4
+silesia,best,UltraZip,auto,betlog-solid,create,UltraZip,9.5570,21.1,54863401,9.369131|10.239775|9.556981,211938580,0.7.4
+silesia,best,UltraZip,auto,betlog-solid,extract,UltraZip,0.1616,1250.4,54863401,0.161642|0.156019|0.202288,211938580,0.7.4

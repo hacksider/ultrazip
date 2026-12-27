@@ -1,0 +1,5 @@
+layout,profile,tool,workers,format,operation,archive_source,median_seconds,MiB_per_s,archive_bytes,runs_seconds,source_bytes,ultrazip_version
+many,best,UltraZip,auto,betlog,create,UltraZip,0.5084,125.9,18149794,0.562120|0.426876|0.508420,67108864,0.7.4
+many,best,UltraZip,auto,betlog,extract,UltraZip,0.3196,200.3,18149794,0.319578|0.373865|0.260062,67108864,0.7.4
+many,best,UltraZip,auto,betlog-solid,create,UltraZip,3.0475,21.0,19478027,3.403538|3.047460|2.824595,67108864,0.7.4
+many,best,UltraZip,auto,betlog-solid,extract,UltraZip,0.3826,167.3,19478027,0.439452|0.371875|0.382595,67108864,0.7.4

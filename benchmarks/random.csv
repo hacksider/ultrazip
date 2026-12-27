@@ -1,0 +1,3 @@
+version,dataset,source_mib,level,protection,device,workers,actual_create,actual_extract,archive_bytes,create_seconds,extract_seconds,create_MiB_s,extract_MiB_s,create_runs,extract_runs
+0.7.4,random,256,fast,none,cpu,auto,cpu,cpu,268488805,0.3301,0.3599,775.4,711.3,0.443926|0.330147|0.318093,0.512040|0.347204|0.359912
+0.7.4,random,256,balanced,none,cpu,auto,cpu,cpu,268488805,0.3667,0.3323,698.2,770.3,0.469430|0.366656|0.311607,0.504274|0.325067|0.332326
