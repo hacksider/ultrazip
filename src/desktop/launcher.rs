@@ -2,7 +2,7 @@
 //! first, so an existing archive can itself be selected for compression.
 use super::{Action, App, Context, PathBuf};
 use std::ffi::OsString;
-use ultrazip::explorer::Command;
+use ultrazip::explorer::{Command, PATHS_STDIN, read_selection};
 
 impl App {
     pub(super) fn launch(&mut self, ctx: &Context, args: impl Iterator<Item = OsString>) {
@@ -12,7 +12,22 @@ impl App {
             self.drop_paths(ctx, args.map(PathBuf::from).collect());
             return;
         };
-        let paths: Vec<_> = args.skip(1).map(PathBuf::from).collect();
+        args.next();
+        let paths = if args.peek().is_some_and(|arg| arg == PATHS_STDIN) {
+            if args.nth(1).is_some() {
+                self.fail("Unexpected additional filenames after the Explorer selection.");
+                return;
+            }
+            match read_selection(std::io::stdin().lock()) {
+                Ok(paths) => paths,
+                Err(error) => {
+                    self.fail(format!("Cannot read the File Explorer selection. {error}"));
+                    return;
+                }
+            }
+        } else {
+            args.map(PathBuf::from).collect()
+        };
         if paths.is_empty()
             || paths
                 .iter()
@@ -88,6 +103,19 @@ mod tests {
         assert_eq!(app.sources, [archive]);
         assert!(!app.extracting && app.completed.is_none());
         assert!(app.destination.ends_with("test & 100% (1).betlog"));
+    }
+
+    #[test]
+    fn adding_overlapping_selections_preserves_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let files: Vec<_> = (0..2000)
+            .map(|n| temp.path().join(format!("file {n}.bin")))
+            .collect();
+        let initial: Vec<_> = files[..1500].iter().map(PathBuf::as_path).collect();
+        let mut app = launch(Some(Command::Add), &initial);
+        app.add(files[500..].to_vec());
+        assert_eq!(app.sources, files);
+        assert!(app.destination.ends_with(".betlog"));
     }
 
     #[test]

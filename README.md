@@ -1,4 +1,4 @@
-# UltraZip 0.8.3
+# UltraZip 0.8.4
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -61,6 +61,8 @@ Leave **Add UltraZip to the File Explorer right-click menu** checked in Setup. R
 | **Extract to "tests\\"** | Extracts the archive to a new sibling folder. Protected archives wait for you to unlock them and select **Extract all**. |
 
 The last two actions appear for one recognized archive. Start a split RAR with the first volume. UltraZip adds a number to an existing destination name to avoid overwriting it. Work runs in the desktop app with progress and cancellation. To disable these commands, run Setup again and clear the menu checkbox, or uninstall UltraZip.
+
+You can also select hundreds of files at once. When the names would exceed the Windows command-line limit, Explorer passes the selection through a temporary file handle. The desktop app reads the names in order and skips duplicates. Windows removes the temporary list when the handles close.
 
 ## Formats
 

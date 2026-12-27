@@ -9,7 +9,7 @@ use std::{
         atomic::{AtomicU32, Ordering::Relaxed},
     },
 };
-use ultrazip::explorer::Command;
+use ultrazip::explorer::{Command, MAX_SELECTED_PATHS, pass_selection};
 use windows::{
     Win32::{
         Foundation::{E_FAIL, E_INVALIDARG, E_NOTIMPL, E_POINTER, HMODULE, S_FALSE, S_OK},
@@ -172,7 +172,7 @@ impl IExplorerCommand_Impl for Menu_Impl {
         let command = self.command.ok_or(E_NOTIMPL)?;
         let items = items.ok()?;
         let selected = Selection::read(items)?;
-        if !selected.visible(command) {
+        if !selected.visible(command) || selected.count as usize > MAX_SELECTED_PATHS {
             return Err(E_INVALIDARG.into());
         }
         let exe = desktop()?;
@@ -180,13 +180,14 @@ impl IExplorerCommand_Impl for Menu_Impl {
         // Use absolute filenames and the OS argument encoder, never a command
         // interpreter. A path with quotes, '&' or '%' cannot change the action.
         app.current_dir(exe.parent().ok_or(E_FAIL)?)
-            .arg(command.argument())
-            .arg(selected.first);
+            .arg(command.argument());
+        let mut paths = vec![selected.first];
         for index in 1..selected.count {
             // SAFETY: the index is in the array reported by GetCount.
             let item = unsafe { items.GetItemAt(index)? };
-            app.arg(path_of(&item)?);
+            paths.push(path_of(&item)?);
         }
+        pass_selection(&mut app, paths)?;
         app.spawn()?;
         Ok(())
     }

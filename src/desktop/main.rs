@@ -196,11 +196,10 @@ impl App {
 
     fn add(&mut self, paths: Vec<PathBuf>) {
         self.reset_status();
-        for path in paths {
-            if !self.sources.contains(&path) {
-                self.sources.push(path);
-            }
-        }
+        // Preserve Explorer's selection order without scanning every earlier path.
+        let mut known: std::collections::HashSet<_> = self.sources.iter().collect();
+        let added: Vec<_> = paths.iter().filter(|p| known.insert(*p)).cloned().collect();
+        self.sources.extend(added);
         if self.destination.is_empty() {
             self.suggest_output();
         }
