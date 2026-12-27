@@ -1,10 +1,20 @@
-# UltraZip 0.7.6
+# UltraZip 0.7.7
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Create, browse, test and extract 20 archive and compression formats without installing 7-Zip or WinRAR. Both interfaces use the same engine, including multithreaded compression, optional CUDA acceleration and password protection for ZIP, RAR, 7z and BETLOG.
 
 [Windows releases](https://github.com/hacksider/ultrazip/releases) · [Build an installer](https://github.com/hacksider/ultrazip/actions/workflows/windows.yml) · [Formats](#formats) · [Benchmarks](#benchmarks) · [Command line](#command-line) · [BETLOG](#betlog)
+
+## Why choose BETLOG?
+
+Use **.betlog** for fast, repeatable backups when you have UltraZip on the computers that will restore them. The best setting depends on what you store.
+
+- **Logs and structured data** — Start with **Balanced**. It looks for repeated fields, columns of numbers and duplicate blocks. On the [64-file mix](#benchmarks), it created an archive in 88 ms compared with 437 ms for 7-Zip ZIP. That’s **397.1% higher compression throughput** and a **17.2% smaller archive**. Extraction throughput was 14.4% lower.
+- **Folders of varied files** — Try **Solid + Fast**. It can use matches across files in 4 MiB blocks. On [Silesia](#real-files-from-silesia), it compressed **392.4% faster** and extracted **462.6% faster** than 7-Zip ZIP on Fast. It used 4.4% more space. Solid Best shrank the result from 69.94 MiB to 52.32 MiB with a longer wait.
+- **Private backups** — A password protects both filenames and contents. You can also require a code from [Google Authenticator](#optional-google-authenticator-support-on-windows) and a local key. Save the recovery key separately. You can verify a backup or restore selected files without unpacking everything to disk.
+
+BETLOG archives need UltraZip to open. Choose **ZIP** for sharing with people who use other tools. If storage space matters most, compare **7z** on your own files. The default 7-Zip 7z preset made the smallest Silesia archive in these tests.
 
 ## Desktop
 
@@ -42,6 +52,8 @@ The reader also recognizes .tgz, .tbz, .tbz2, .txz, .tlz, .tzst, .zstd, .tar.zst
 ## Benchmarks
 
 ### UltraZip vs 7-Zip and WinRAR
+
+The archive charts compare each result with **7-Zip’s ZIP** on the same data and preset. Speed percentages compare MiB/s. For example, +100% means twice the throughput and half the elapsed time. A negative size percentage means a smaller archive. The CPU and GPU chart uses the matching CPU result as its baseline.
 
 **BETLOG Balanced** created the smallest default archive in the shortest time on a 64-file mix of random bytes, patterned binary data, HTTP logs and JSON. **UltraZip ZIP** compressed this input 4.16× as fast as 7-Zip’s ZIP. 7-Zip’s ZIP file was 0.58 MiB smaller. UltraZip’s 7z reader restored its own archive faster than BETLOG restored the same files.
 

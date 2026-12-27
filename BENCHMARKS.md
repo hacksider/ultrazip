@@ -2,6 +2,12 @@
 
 These tests compare UltraZip **0.7.4**, 7-Zip and WinRAR on one PC. They measure complete archive jobs. Each program reads its own output in the main tables. The [reader comparison](#reading-identical-archives) also times multiple programs extracting **the same archive**. Lower times and sizes are better. Higher throughput is better.
 
+### How to read the percentages
+
+Each chart compares the same files at the same preset. Archive charts use the highlighted 7-Zip ZIP row as a common baseline. The device chart compares each CUDA run with its matching CPU run at the same preset and password setting.
+
+**Change (%) = 100 × (measurement ÷ baseline − 1)**. Speeds use the published MiB/s values. Sizes use exact bytes before rounding. A +100% speed change means double the throughput. A −25% size change means the archive uses three quarters as much space. Values within 0.05 percentage points of zero display as 0%.
+
 ## 64 files of mixed data
 
 ![Compression and extraction throughput and archive sizes for 64 mixed files. BETLOG had the fastest creation and smallest output.](docs/benchmark.png)
