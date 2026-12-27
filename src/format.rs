@@ -10,35 +10,45 @@ pub enum Format {
     Zip,
     Rar,
     Seven,
+    Cab,
     Tar,
     TarGz,
     TarBz2,
     TarXz,
     TarZst,
     TarLz4,
+    TarBr,
+    TarLzma,
     Gz,
     Bz2,
     Xz,
     Zst,
     Lz4,
+    Br,
+    Lzma,
 }
 
 impl Format {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 19] = [
         Self::Zip,
         Self::Rar,
         Self::Seven,
+        Self::Cab,
         Self::Tar,
         Self::TarGz,
         Self::TarBz2,
         Self::TarXz,
         Self::TarZst,
         Self::TarLz4,
+        Self::TarBr,
+        Self::TarLzma,
         Self::Gz,
         Self::Bz2,
         Self::Xz,
         Self::Zst,
         Self::Lz4,
+        Self::Br,
+        Self::Lzma,
     ];
 
     pub fn suffix(self) -> &'static str {
@@ -47,17 +57,22 @@ impl Format {
             Zip => "zip",
             Rar => "rar",
             Seven => "7z",
+            Cab => "cab",
             Tar => "tar",
             TarGz => "tar.gz",
             TarBz2 => "tar.bz2",
             TarXz => "tar.xz",
             TarZst => "tar.zst",
             TarLz4 => "tar.lz4",
+            TarBr => "tar.br",
+            TarLzma => "tar.lzma",
             Gz => "gz",
             Bz2 => "bz2",
             Xz => "xz",
             Zst => "zst",
             Lz4 => "lz4",
+            Br => "br",
+            Lzma => "lzma",
         }
     }
 
@@ -68,7 +83,7 @@ impl Format {
     pub fn single(self) -> bool {
         matches!(
             self,
-            Self::Gz | Self::Bz2 | Self::Xz | Self::Zst | Self::Lz4
+            Self::Gz | Self::Bz2 | Self::Xz | Self::Zst | Self::Lz4 | Self::Br | Self::Lzma
         )
     }
 
@@ -92,7 +107,9 @@ impl Format {
             "tbz" | "tbz2" => Self::TarBz2,
             "txz" => Self::TarXz,
             "tzst" => Self::TarZst,
+            "zstd" if name.ends_with(".tar.zstd") => Self::TarZst,
             "zstd" => Self::Zst,
+            "tlz" => Self::TarLzma,
             "jar" | "apk" | "epub" | "cbz" | "zipx" => Self::Zip,
             "cbr" => Self::Rar,
             _ => bail!("Unknown archive extension. Try .rar, .zip, .7z or .tar.zst."),
@@ -107,6 +124,8 @@ impl Format {
             Ok(Self::Rar)
         } else if bytes.starts_with(b"7z\xbc\xaf\x27\x1c") {
             Ok(Self::Seven)
+        } else if bytes.starts_with(b"MSCF") {
+            Ok(Self::Cab)
         } else if bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06") {
             Ok(Self::Zip)
         } else {

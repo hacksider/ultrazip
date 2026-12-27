@@ -1,3 +1,4 @@
+mod cabinet;
 mod containers;
 mod files;
 mod format;
@@ -210,7 +211,10 @@ impl Job {
     fn create(&self, format: Format) -> Result<(Vec<Entry>, u64, u64)> {
         let destination = self.output.as_ref().unwrap();
         let parent = output_parent(destination)?;
-        let sources = files::scan(self)?;
+        let mut sources = files::scan(self)?;
+        if format == Format::Cab {
+            cabinet::prepare(&mut sources)?;
+        }
         ensure!(
             !format.single() || (sources.len() == 1 && !sources[0].entry.directory),
             "A single stream needs one regular file. Choose .tar.{} for folders or multiple files.",
@@ -233,6 +237,7 @@ impl Job {
             Format::Zip => containers::zip_create(self, &sources, &mut out)?,
             Format::Seven => containers::seven_create(self, &sources, &mut out)?,
             Format::Rar => rar::create(self, &sources, &mut out)?,
+            Format::Cab => cabinet::create(self, &sources, &mut out)?,
             _ => streams::create(self, format, &sources, &mut out)?,
         }
         out.flush()?;
@@ -262,6 +267,7 @@ impl Job {
             Format::Zip => containers::zip_read(input, contents),
             Format::Seven => containers::seven_read(input, contents),
             Format::Rar => rar::read(input, contents),
+            Format::Cab => cabinet::read(input, contents),
             _ => streams::read(input, format, contents),
         })?;
         self.progress.check()?;

@@ -1,4 +1,4 @@
-# UltraZip 0.1.1
+# UltraZip 0.2.0
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip.
 
@@ -20,10 +20,11 @@ Dropping one recognized archive into an empty window opens it. To put an existin
 | RAR | Writes RAR 5. Reads modern and legacy RAR, including solid archives and split sets opened from the first part. | Encrypts names and data |
 | ZIP | Deflate with ZIP64 for large entries. Reads ZIP-based containers such as JAR, APK, EPUB and CBZ. | Writes AES-256. Reads AES and traditional ZipCrypto. ZIP names stay visible. |
 | 7z | LZMA2 with independent groups | Encrypts names and data |
-| TAR | .tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .tar.lz4 | None |
-| Single files | .gz, .bz2, .xz, .zst, .lz4 | None |
+| Windows cabinet | .cab with MSZIP. Also reads uncompressed and LZX cabinets. | None |
+| TAR | .tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .tar.lz4, .tar.br, .tar.lzma | None |
+| Single files | .gz, .bz2, .xz, .zst, .lz4, .br (Brotli), .lzma | None |
 
-The reader also recognizes .tgz, .tbz, .tbz2, .txz, .tzst, .zstd, .cbr and .zipx extensions. Actual codec support determines whether an individual file can be decoded. Use the compound .tar.* extension to unpack a compressed TAR in one step. A single-file stream restores the archive name without the compression suffix. Its size might be unknown until decoded. Large gzip and bzip2 outputs use concatenated members, which require a reader that supports multiple members.
+The reader also recognizes .tgz, .tbz, .tbz2, .txz, .tlz, .tzst, .zstd, .tar.zstd, .cbr and .zipx extensions. Actual codec support determines whether an individual file can be decoded. Use the compound .tar.* extension to unpack a compressed TAR in one step. A single-file stream restores the archive name without the compression suffix. Its size might be unknown until decoded. Large gzip and bzip2 outputs use concatenated members, which require a reader that supports multiple members.
 
 ## Command line
 
@@ -46,7 +47,7 @@ Run these examples from PowerShell in the portable folder. Substitute your paths
 - Commands have short aliases **a**, **l**, **t**, and **x**. Use **--help** on a command for its options.
 - **-p** prompts without echo. **--password-stdin** reads one line from a pipe. There is no argument for a literal password. Use the original password to decrypt. UltraZip cannot recover a forgotten password.
 - **--include** accepts exact, case-sensitive paths from **list**, including explicit directory entries. Directories include their descendants. Some codecs must still decode other entries to reach the selected data.
-- **--level** accepts **fast**, **balanced** (default), and **best**. These are effort presets. The smallest result depends on the data. TAR stores files and LZ4 uses one speed-oriented setting.
+- **--level** accepts **fast**, **balanced** (default), and **best**. These are effort presets. The smallest result depends on the data. TAR stores files. CAB and LZ4 each use a fixed setting.
 - The command returns a nonzero status on failure. An asterisk in a listing marks encrypted contents. Listing visible metadata does not verify a password.
 
 ## Performance
@@ -62,8 +63,10 @@ The engine detects the logical CPU count. **-j** sets the worker budget. Individ
 - Extraction writes into a temporary sibling directory. It publishes the result after decoding and verification. Failed operations and cooperative cancellation clean up the staging area. A forced termination or power failure can leave temporary files.
 - Absolute paths, parent traversal, Windows device names, alternate data streams, unsafe links and case-insensitive name collisions are rejected. Source trees must use ordinary files and directories with Unicode names. Filesystem links, Windows reparse points, special files, permissions, ownership and extended attributes are outside the portable backup model.
 - Regular-file modification times are restored when available, subject to each format’s precision and time zone conventions. A standalone compressed stream carries no directory tree.
+- Test verifies the checksums provided by each format. Raw Brotli and LZMA streams lack an end-to-end checksum. Successful decoding alone cannot guarantee the original bytes for those formats.
 - Limits include 1,000,000 entries, 512 path components and a default 1 TiB expanded data ceiling. Use **--max-bytes** for a smaller limit. The declared archive size is checked even for partial selections. Check available disk space first. Limits are not a sandbox for hostile files.
 - RAR sets must be together with their original volume names. Writing split archives, recovery/repair, updating existing archives in place, and split 7z or ZIP archives are unsupported.
+- CAB uses a fixed MSZIP setting and stores file paths only. Creation rejects empty folders, paths over 255 UTF-8 bytes, more than 65,533 files, and cabinets of 2 GiB or larger. Split cabinets and Quantum compression are unsupported.
 
 ## Build and verify
 

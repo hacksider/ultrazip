@@ -1,6 +1,6 @@
 use super::*;
 use Format::*;
-use lzma_rust2::{XzOptions, XzReader, XzWriterMt};
+use lzma_rust2::{LzmaOptions, LzmaReader, LzmaWriter, XzOptions, XzReader, XzWriterMt};
 use rayon::prelude::*;
 use std::io::BufReader;
 
@@ -122,6 +122,18 @@ pub(super) fn create(
             encoder.finish()?;
         }
         Lz4 | TarLz4 => lz4::encode(job, out, pack)?,
+        Br | TarBr => {
+            let mut encoder =
+                brotli::CompressorWriter::new(out, BUFFER, job.level.choose(1, 4, 10), 22);
+            pack(&mut encoder)?;
+            encoder.finish()?;
+        }
+        Lzma | TarLzma => {
+            let options = LzmaOptions::with_preset(job.level.choose(1, 4, 7));
+            let mut encoder = LzmaWriter::new_use_header(out, &options, None)?;
+            pack(&mut encoder)?;
+            encoder.finish()?;
+        }
         _ => unreachable!(),
     }
     Ok(())
@@ -140,6 +152,8 @@ pub(super) fn read(input: &Path, format: Format, out: &mut Contents) -> Result<(
             Box::new(decoder)
         }
         Lz4 | TarLz4 => lz4::decoder(source)?,
+        Br | TarBr => Box::new(brotli::Decompressor::new(source, BUFFER)),
+        Lzma | TarLzma => Box::new(LzmaReader::new_mem_limit(source, 1024 * 1024, None)?),
         _ => unreachable!(),
     };
     if format.single() {

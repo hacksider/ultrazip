@@ -648,11 +648,15 @@ impl App {
                         (Device::Cuda, "CUDA"),
                     ],
                 );
-            } else if f == Format::Tar {
+            } else if matches!(f, Format::Tar | Format::Cab) {
                 label(
                     ui,
                     group.left_center(),
-                    "TAR stores files without compression.",
+                    if f == Format::Tar {
+                        "TAR stores files without compression."
+                    } else {
+                        "CAB uses MSZIP compression."
+                    },
                     FontId::proportional(14.),
                     SOFT,
                 );

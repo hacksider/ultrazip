@@ -24,7 +24,10 @@ fn round_trip(format: Format, secret: &str) {
     if format.single() {
         fs::write(&input, &data).unwrap();
     } else {
-        fs::create_dir_all(input.join("目录/empty")).unwrap();
+        fs::create_dir_all(input.join("目录")).unwrap();
+        if format != Format::Cab {
+            fs::create_dir(input.join("目录/empty")).unwrap();
+        }
         fs::write(input.join("目录/hello world.txt"), &data).unwrap();
         fs::write(input.join("zero"), []).unwrap();
         fs::write(input.join("text"), "second file").unwrap();
@@ -67,7 +70,9 @@ fn round_trip(format: Format, secret: &str) {
             fs::read_to_string(output.join("sample/text")).unwrap(),
             "second file"
         );
-        assert!(output.join("sample/目录/empty").is_dir());
+        if format != Format::Cab {
+            assert!(output.join("sample/目录/empty").is_dir());
+        }
         assert!(output.join("sample/zero").is_file());
     }
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 3);
@@ -239,7 +244,7 @@ fn multiblock_streams_and_large_7z() {
         .map(|i| ((i / 500 + i % 251) % 256) as u8)
         .collect::<Vec<_>>();
     fs::write(&input, &payload).unwrap();
-    for ext in ["gz", "bz2", "xz", "zst", "lz4", "7z"] {
+    for ext in ["gz", "bz2", "xz", "zst", "lz4", "7z", "br", "lzma", "cab"] {
         let archive = temp.path().join(format!("large.{ext}"));
         let dest = temp.path().join(ext);
         job(Action::Create, &input, Some(&archive), "")
@@ -248,7 +253,11 @@ fn multiblock_streams_and_large_7z() {
         job(Action::Extract, &archive, Some(&dest), "")
             .run()
             .unwrap();
-        let name = if ext == "7z" { "data" } else { "large" };
+        let name = if matches!(ext, "7z" | "cab") {
+            "data"
+        } else {
+            "large"
+        };
         assert!(fs::read(dest.join(name)).unwrap() == payload, "{ext}");
     }
 }
@@ -481,6 +490,62 @@ fn empty_files_round_trip_through_all_streams() {
             fs::metadata(dest.join("empty")).unwrap().len(),
             0,
             "{format:?}"
+        );
+    }
+}
+
+#[test]
+fn cabinet_rejects_empty_folders_and_unsafe_paths() {
+    let temp = tempdir().unwrap();
+    let input = temp.path().join("input");
+    fs::create_dir_all(input.join("nested/empty")).unwrap();
+    fs::write(input.join("file"), b"test").unwrap();
+    let archive = temp.path().join("data.cab");
+    assert!(
+        job(Action::Create, &input, Some(&archive), "")
+            .run()
+            .is_err()
+    );
+    assert!(!archive.exists());
+
+    let mut builder = cab::CabinetBuilder::new();
+    builder
+        .add_folder(cab::CompressionType::MsZip)
+        .add_file("..\\outside");
+    let mut cabinet = builder
+        .build(fs::File::create_new(&archive).unwrap())
+        .unwrap();
+    cabinet
+        .next_file()
+        .unwrap()
+        .unwrap()
+        .write_all(b"bad")
+        .unwrap();
+    cabinet.finish().unwrap();
+    let output = temp.path().join("out");
+    assert!(
+        job(Action::Extract, &archive, Some(&output), "")
+            .run()
+            .is_err()
+    );
+    assert!(!output.exists());
+    assert!(!temp.path().join("outside").exists());
+}
+
+#[test]
+fn compression_aliases_preserve_tar_semantics() {
+    for (ext, format) in [
+        ("TAR.ZSTD", Format::TarZst),
+        ("tlz", Format::TarLzma),
+        ("tar.br", Format::TarBr),
+        ("tgz", Format::TarGz),
+        ("tbz2", Format::TarBz2),
+        ("txz", Format::TarXz),
+        ("tzst", Format::TarZst),
+    ] {
+        assert_eq!(
+            Format::from_path(Path::new(&format!("data.{ext}"))).unwrap(),
+            format
         );
     }
 }
