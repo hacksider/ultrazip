@@ -1,4 +1,4 @@
-# UltraZip 0.7.2
+# UltraZip 0.7.3
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -68,11 +68,13 @@ Choose **.betlog** when you control both ends of a backup. Only UltraZip current
 
 The default uses format version 1. **Solid mode** in the desktop or **--solid** during creation opts into version 2 and **requires UltraZip 0.6.0 or later to open**. It groups files into 4 MiB blocks so a larger Zstandard dictionary can find repetitions across file boundaries. Try it for source trees, books and mixed backups. The regular mode often wins on numeric logs or identical small blocks. Both support passwords, Authenticator, selective extraction and integrity tests. Readers detect the revision automatically.
 
-Solid mode runs on the CPU. Fast, Balanced and Best use Zstandard levels 1, 5 and 10. The memory window is 4 to 128 MiB, with larger windows available on Windows when both worker count and free RAM allow. A forced CUDA setting with Solid mode is rejected. Run **ultrazip info** for current window sizes.
+Solid mode runs on the CPU. Fast and Balanced use Zstandard levels 1 and 5. Best uses level 19 on Windows with at least 8 GiB free and at least 256 MiB free per worker. Otherwise it uses level 10. The deeper search can take several times longer for a smaller archive. The memory window is 4 to 128 MiB, with larger windows available on Windows when both worker count and free RAM allow. A forced CUDA setting with Solid mode is rejected. Run **ultrazip info** for current window sizes.
 
 ### Regular BETLOG
 
-- **Fast** uses LZ4 for speed. **Balanced** combines Zstandard with reversible transforms for numeric fields and repeated columns. When a transform achieves less than 8:1 compression, Balanced also tries the original byte order and keeps the smaller result. **Best** spends more time searching for matches and compares additional encodings, including byte deltas. Files share blocks so small files can compress together. Raw storage avoids expanding incompressible payloads, though headers and checksums still take space.
+- **Fast** uses LZ4 for short and highly repetitive blocks. For less repetitive input the CPU uses Zstandard level 1 to reduce the amount written to disk. CUDA uses LZ4 on the blocks it processes.
+- **Balanced** combines Zstandard with reversible transforms for numeric fields and repeated columns. When a transform achieves less than 8:1 compression, Balanced also tries the original byte order and keeps the smaller result.
+- **Best** spends more time searching for matches and compares additional encodings, including byte deltas. All three presets let files share blocks so small files can compress together. Raw storage avoids expanding incompressible payloads, though headers and checksums still take space.
 - The engine divides data into 64 KiB blocks, detects repeated blocks by byte comparison, and compresses and verifies blocks in parallel. Creation uses 4 to 32 MiB of input per batch based on available Windows RAM. Up to two batches overlap reading, processing and writing. Temporary buffers, workers, metadata and key derivation require additional memory. Extraction reads the original window size and writes independent files concurrently. Selected extraction still verifies all blocks.
 - **--device cpu** works on every supported PC. **--device cuda** shares compression and decompression between the CPU and an NVIDIA GPU for eligible LZ4 blocks. Files can move between CPU and CUDA machines. Transfers and driver startup can outweigh any gain. Device choice can change compressed size.
 - **Auto** considers CUDA for Fast creation and LZ4-heavy decoding with at most four workers and at least 1 GiB of data. It times the first CPU batch. On a sufficiently slow job it tries a hybrid batch, then continues with CUDA only if the measured speedup can cover startup. Balanced and Best creation use the CPU in Auto mode to preserve their encodings.

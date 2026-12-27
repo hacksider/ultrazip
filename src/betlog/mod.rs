@@ -187,6 +187,7 @@ fn encode_batch(
     job: &Job,
     engine: &mut Engine,
     records: &Records,
+    solid_effort: Option<i32>,
     raw: &[u8],
     first: u64,
     out: &mut Output,
@@ -209,8 +210,8 @@ fn encode_batch(
         let chunk = block(i);
         let (kind, mut payload) = if let Some(index) = repeats[i] {
             (codec::REPEAT, (index as u16).to_le_bytes().to_vec())
-        } else if job.solid {
-            codec::solid(chunk, job.level)?
+        } else if let Some(effort) = solid_effort {
+            codec::solid(chunk, effort)?
         } else if let Some(gpu) = packed {
             let compressed = gpu.block(i);
             if chunk.iter().all(|&b| b == chunk[0]) {
@@ -271,6 +272,9 @@ pub(super) fn create(job: &Job, sources: &[Source], out: &mut Output) -> Result<
     let records = write_manifest(job, sources, out, log)?;
     let total = job.progress.bytes().1;
     let mut engine = Engine::new(job, total, job.solid)?;
+    let solid_effort = job
+        .solid
+        .then(|| codec::solid_effort(job.level, job.workers, available_mib()));
     let capacity = total.min((BLOCK << log) as u64) as usize;
     if capacity == 0 {
         return Ok(());
@@ -346,13 +350,31 @@ pub(super) fn create(job: &Job, sources: &[Source], out: &mut Output) -> Result<
     while used > 0 {
         left -= used as u64;
         if left == 0 {
-            encode_batch(job, &mut engine, &records, &raw[..used], first, out)?;
+            encode_batch(
+                job,
+                &mut engine,
+                &records,
+                solid_effort,
+                &raw[..used],
+                first,
+                out,
+            )?;
             break;
         }
         // The next batch can be read while the pool compresses and seals
         // this one. No unbounded queue can form behind a slow output disk.
         let (packed, next) = rayon::join(
-            || encode_batch(job, &mut engine, &records, &raw[..used], first, out),
+            || {
+                encode_batch(
+                    job,
+                    &mut engine,
+                    &records,
+                    solid_effort,
+                    &raw[..used],
+                    first,
+                    out,
+                )
+            },
             || fill(&mut spare),
         );
         packed?;

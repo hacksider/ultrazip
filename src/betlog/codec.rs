@@ -147,13 +147,25 @@ pub fn solid_method(kind: u8) -> bool {
     matches!(kind, STORE | RUN | REPEAT | ZSTD)
 }
 
+// Zstandard's deeper match search retains a larger context on each
+// worker. Choose once per job so threads can keep reusing those contexts.
+pub fn solid_effort(level: Level, workers: usize, free_mib: Option<u64>) -> i32 {
+    let high_memory = free_mib.is_some_and(|free| free >= 8192 && free / 256 >= workers as u64);
+    match level {
+        Level::Fast => 1,
+        Level::Balanced => 5,
+        Level::Best if high_memory => 19,
+        Level::Best => 10,
+    }
+}
+
 // Larger groups can find matches that cross 64 KiB boundaries. Do not
 // classify a whole group using only a few samples of a heterogeneous file.
-pub fn solid(raw: &[u8], level: Level) -> Result<(u8, Vec<u8>)> {
+pub fn solid(raw: &[u8], effort: i32) -> Result<(u8, Vec<u8>)> {
     if raw.iter().all(|&b| b == raw[0]) {
         return Ok((RUN, vec![raw[0]]));
     }
-    let packed = zstd_encode(raw, level.choose(1, 5, 10) as i32)?;
+    let packed = zstd_encode(raw, effort)?;
     if packed.len() < raw.len() {
         Ok((ZSTD, packed))
     } else {
@@ -175,7 +187,14 @@ pub fn encode(raw: &[u8], level: Level) -> Result<(u8, Vec<u8>)> {
         }
     };
     if level == Level::Fast {
-        offer(LZ4, lz4_flex::block::compress(raw));
+        // An exact repetition near the start is cheap to copy with LZ4.
+        // For less regular blocks, reducing output traffic with level 1
+        // Zstandard can also shorten the time to write the archive.
+        if raw.len() < 4096 || raw[1..1024].windows(32).any(|w| w == &raw[..32]) {
+            offer(LZ4, lz4_flex::block::compress(raw));
+        } else {
+            offer(ZSTD, zstd_encode(raw, 1)?);
+        }
     } else {
         // Spend extra search work on the original data. The alternative
         // encodings already cluster similar values before compression.
@@ -269,6 +288,35 @@ pub fn decode(kind: u8, data: &[u8], n: usize) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fast_switches_encoders_without_changing_file_format() {
+        let repeated = b"summer".repeat(8000);
+        let lines: Vec<_> = (0..1200)
+            .flat_map(|i| format!("{i:04} GET /assets/{i:04}/details 200\n").into_bytes())
+            .collect();
+        for (input, method) in [(repeated, LZ4), (lines, ZSTD)] {
+            let (kind, packed) = encode(&input, Level::Fast).unwrap();
+            assert_eq!(kind, method);
+            assert!(decode(kind, &packed, input.len()).unwrap() == input);
+        }
+    }
+
+    #[test]
+    fn solid_best_respects_memory_and_thread_count() {
+        assert_eq!(solid_effort(Level::Fast, 16, Some(16384)), 1);
+        assert_eq!(solid_effort(Level::Balanced, 8, Some(8192)), 5);
+        assert_eq!(solid_effort(Level::Best, 4, None), 10);
+        assert_eq!(solid_effort(Level::Best, 4, Some(2048)), 10);
+        assert_eq!(solid_effort(Level::Best, 64, Some(8192)), 10);
+        assert_eq!(solid_effort(Level::Best, 24, Some(8192)), 19);
+        let input = b"keep this format readable on older machines".repeat(1000);
+        for effort in [10, 19] {
+            let (kind, data) = solid(&input, effort).unwrap();
+            assert_eq!(kind, ZSTD);
+            assert!(decode(kind, &data, input.len()).unwrap() == input);
+        }
+    }
+
     #[test]
     fn balanced_can_decline_an_unhelpful_column_transform() {
         // Equal-width rows made of repeated words. A dictionary can copy
