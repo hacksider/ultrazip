@@ -1,4 +1,4 @@
-# UltraZip 0.7.5
+# UltraZip 0.7.6
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -47,6 +47,11 @@ The reader also recognizes .tgz, .tbz, .tbz2, .txz, .tlz, .tzst, .zstd, .tar.zst
 
 Each tool used its defaults to compress **64 MiB** and extracted its own output. [7-Zip lists RAR as unpack-only](https://www.7-zip.org/), so the RAR writer comparison uses WinRAR.
 
+![Compression and extraction throughput and archive sizes for 64 mixed files. BETLOG had the fastest creation and smallest output.](docs/benchmark.png)
+
+<details>
+<summary>Mixed files at default settings with timings in milliseconds</summary>
+
 | Program and format | Create ms | Create MiB/s | Extract ms | Extract MiB/s | Size MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | UltraZip BETLOG | 87.9 | 728.3 | 336.0 | 190.5 | 17.46 |
@@ -60,11 +65,18 @@ Each tool used its defaults to compress **64 MiB** and extracted its own output.
 | UltraZip TAR.ZST | 141.2 | 453.1 | 287.4 | 222.7 | 20.37 |
 | UltraZip TAR.LZ4 | 115.7 | 553.2 | 293.3 | 218.2 | 28.12 |
 
+</details>
+
 Fastest creation on this input came from **BETLOG Solid Fast** at 65.5 ms for a 20.35 MiB archive. **BETLOG Best** gave the smallest result at 17.31 MiB in 508.4 ms. For Fast 7z, 7-Zip restored its own output sooner than UltraZip did, 190 ms versus 283 ms. See [all presets and identical-archive reader tests](BENCHMARKS.md) for details.
 
 ### Real files from Silesia
 
 The [Silesia corpus](https://mattmahoney.net/dc/silesia.html) contains 202.12 MiB of text, software, images and other data. **BETLOG Solid Fast** recorded the shortest creation and extraction times of the presets tested here. Its 69.94 MiB result was 13.55 MiB larger than 7-Zip’s Fast 7z file. For the smallest archive, 7-Zip’s default 7z preset won at 47.30 MiB.
+
+![Silesia Fast presets. BETLOG Solid had the fastest compression and extraction, and 7-Zip 7z made the smallest archive.](docs/benchmark-silesia.png)
+
+<details>
+<summary>Fast and default settings for Silesia with timings in milliseconds</summary>
 
 | Program and format | Create ms | Create MiB/s | Extract ms | Extract MiB/s | Size MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -78,11 +90,18 @@ The [Silesia corpus](https://mattmahoney.net/dc/silesia.html) contains 202.12 Mi
 | 7-Zip 7z Default | 29044.3 | 7.0 | 963.0 | 209.9 | 47.30 |
 | UltraZip TAR.LZ4 Balanced | 190.8 | 1059.1 | 187.1 | 1080.1 | 99.26 |
 
-UltraZip’s TAR.LZ4 finished ahead of regular BETLOG Balanced on both operations here. Its archive was 28.21 MiB larger. [All Silesia results](BENCHMARKS.md#silesia-corpus)
+</details>
+
+[Compare all default settings](docs/benchmark-defaults.png). UltraZip’s TAR.LZ4 finished ahead of regular BETLOG Balanced on both operations here. Its archive was 28.21 MiB larger. [All Silesia results](BENCHMARKS.md#silesia-corpus)
 
 ### CPU and RTX 5090 with and without a password
 
 A single 256 MiB mixed file was compressed and restored using regular BETLOG Balanced. The password timings include key derivation, encryption and authenticated decryption.
+
+![BETLOG with and without passwords. CPU-only finished sooner than forced CPU plus CUDA on this computer.](docs/benchmark-devices.png)
+
+<details>
+<summary>BETLOG Balanced with and without a password with timings in milliseconds</summary>
 
 | BETLOG | Protection | Device | Create ms | Create MiB/s | Extract ms | Extract MiB/s | Size MiB |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -90,6 +109,8 @@ A single 256 MiB mixed file was compressed and restored using regular BETLOG Bal
 | Balanced | Plain | CPU + CUDA | 430.6 | 594.5 | 398.8 | 641.9 | 76.91 |
 | Balanced | Password | CPU | 299.1 | 855.9 | 307.3 | 833.1 | 69.90 |
 | Balanced | Password | CPU + CUDA | 469.7 | 545.0 | 474.1 | 540.0 | 76.98 |
+
+</details>
 
 CPU-only finished first in each comparison. Forcing CUDA adds initialization and transfers and uses LZ4 on the GPU portion. The CPU performs encryption in either mode. Auto selected CPU for this workload. [More hardware results](BENCHMARKS.md#cpu-cuda-and-password-protection)
 

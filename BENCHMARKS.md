@@ -4,6 +4,8 @@ These tests compare UltraZip **0.7.4**, 7-Zip and WinRAR on one PC. They measure
 
 ## 64 files of mixed data
 
+![Compression and extraction throughput and archive sizes for 64 mixed files. BETLOG had the fastest creation and smallest output.](docs/benchmark.png)
+
 The 64 MiB input consists of 64 files split evenly between pseudorandom data, patterned binary data, HTTP logs and JSON. All programs use their defaults.
 
 | Program and format | Create ms | Create MiB/s | Extract ms | Extract MiB/s | Size MiB |
@@ -97,6 +99,8 @@ Automatic threading made BETLOG creation **2.26×** as fast and extraction **4.8
 
 ## Silesia corpus
 
+![Silesia default presets. TAR.LZ4 compressed fastest, UltraZip ZIP extracted fastest and 7-Zip 7z produced the smallest file.](docs/benchmark-defaults.png)
+
 The 12 files total 202.12 MiB. The first table uses default settings. **TAR.LZ4** had the shortest creation time, **UltraZip ZIP** had the shortest extraction time and **7-Zip 7z** produced the smallest archive.
 
 | Program and format | Create ms | Create MiB/s | Extract ms | Extract MiB/s | Size MiB |
@@ -128,6 +132,8 @@ UltraZip created a ZIP in 539 ms compared with 4,000 ms for 7-Zip, at the cost o
 UltraZip extracted both ZIPs in under 175 ms. 7-Zip was quickest with either 7z archive, including the one that UltraZip created. With the same RAR from WinRAR, UltraZip and 7-Zip finished within 11 ms of each other.
 
 ### Silesia Fast presets
+
+![Silesia Fast presets. BETLOG Solid had the fastest compression and extraction, and 7-Zip 7z made the smallest archive.](docs/benchmark-silesia.png)
 
 | Program and format | Create ms | Create MiB/s | Extract ms | Extract MiB/s | Size MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -175,6 +181,8 @@ These creation tests compare the [earlier CLI](benchmarks/before-tuning.csv) wit
 - BETLOG Solid Best now uses Zstandard level 19 when free memory permits. On Silesia this saved another 4.49 MiB compared with the previous level 10 at more than four times the creation time. For a quick backup, select Fast.
 
 ## CPU, CUDA and password protection
+
+![BETLOG with and without passwords. CPU-only finished sooner than forced CPU plus CUDA on this computer.](docs/benchmark-devices.png)
 
 Each test uses one 256 MiB file comprising four copies of the synthetic 64 MiB input. The password cases include Argon2id key derivation and AES-256-GCM encryption or authenticated decryption. A disposable password travels over standard input. Authenticator is disabled for these tests. The CSV records the actual device reported by each job.
 
@@ -283,3 +291,7 @@ python tools/benchmark_lz4.py
 The last command requires CUDA. To compare saved builds directly, **benchmark_betlog.py** and **benchmark_lz4.py** accept **--exe** and **--compare-with** followed by the paths of the two CLIs. The optimization history uses 0.5.1 and 0.5.0 with five CPU trials. Use **--runs** to increase the trial count on a noisy system.
 
 To reproduce the 0.7.1 baseline, save that version’s CLI, pass **--exe path/to/older/ultrazip.exe** and **--out target/baseline** to **benchmark_suite.py**, and include the Silesia file. Compare the matching rows from both runs.
+
+### Regenerate the charts
+
+Run **python -m pip install resvg-py==0.6.0** in a Python environment, then **python tools/benchmark_chart.py**. The script reads the saved results in **benchmarks/** and renders the four PNGs under **docs/**. Add **--out target/charts --svg** to save PNGs and standalone SVGs separately. Speed columns in each chart share a zero baseline and scale. The size column has its own zero-based scale. Bold numbers mark the best result for each metric.

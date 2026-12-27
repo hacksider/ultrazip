@@ -1,6 +1,6 @@
 [package]
 name = "ultrazip"
-version = "0.7.5"
+version = "0.7.6"
 edition = "2024"
 rust-version = "1.93"
 description = "Fast desktop and command-line archive manager"

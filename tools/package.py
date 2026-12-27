@@ -156,8 +156,9 @@ def main():
         files.append(Path(shutil.copy2(source, assets)))
     screens = folder / "docs"
     screens.mkdir(exist_ok=True)
-    for source in (ROOT / "docs/create.png", ROOT / "docs/extract.png"):
-        files.append(Path(shutil.copy2(source, screens)))
+    for chart in ("create", "extract", "benchmark", "benchmark-silesia",
+                  "benchmark-defaults", "benchmark-devices"):
+        files.append(Path(shutil.copy2(ROOT / "docs" / f"{chart}.png", screens)))
     results = folder / "benchmarks"
     results.mkdir(exist_ok=True)
     for source in sorted((ROOT / "benchmarks").glob("*.csv")):
@@ -168,7 +169,7 @@ def main():
     sums.write_text("".join(f"{digest(p)}  {p.relative_to(folder).as_posix()}\n" for p in files),
                     encoding="utf-8")
     files.append(sums)
-    archive = folder.parent / f"{name}.zip"
+    archive = folder.parent / f"{folder.name}.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
         for path in files:
             bundle.write(path, path.relative_to(folder.parent).as_posix())
@@ -181,7 +182,7 @@ def main():
         setup = build_installer(folder, version, assets / "ultrazip.ico")
         smoke_test(setup, files, folder, version)
         outputs.append(setup)
-    checksums = folder.parent / f"{name}-SHA256SUMS.txt"
+    checksums = folder.parent / f"{folder.name}-SHA256SUMS.txt"
     checksums.write_text("".join(f"{digest(path)}  {path.name}\n" for path in outputs),
                          encoding="utf-8")
     print(checksums.read_text(encoding="utf-8"))
