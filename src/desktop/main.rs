@@ -186,7 +186,7 @@ impl App {
             return;
         }
         self.format = Some(new);
-        if !new.lz4() {
+        if !new.lz4() && new != Format::Betlog {
             self.device = Device::Auto;
         }
         let suffix = format!(".{}", old.suffix());
@@ -334,8 +334,19 @@ impl App {
         job.level = self.level;
         if action == Action::Create {
             job.device = self.device;
-        } else if action == Action::Extract {
-            job.include = self.selected.clone();
+        } else {
+            if action != Action::List
+                && self
+                    .archive
+                    .as_deref()
+                    .and_then(|p| Format::from_path(p).ok())
+                    == Some(Format::Betlog)
+            {
+                job.device = self.device;
+            }
+            if action == Action::Extract {
+                job.include = self.selected.clone();
+            }
         }
         job.password = self.password.clone();
         self.visible = false;
@@ -397,7 +408,7 @@ impl App {
                 let speed = report.plain_bytes as f64 / MIB as f64 / secs;
                 let stats = format!(
                     "{secs:.2} s  ·  {speed:.1} MiB/s  ·  {}",
-                    if report.cuda { "CUDA" } else { "CPU" }
+                    if report.cuda { "CPU + CUDA" } else { "CPU" }
                 );
                 self.status = match action {
                     Action::Create => {

@@ -88,7 +88,7 @@ fn all_formats_round_trip() {
 
 #[test]
 fn password_round_trip_and_rollback() {
-    for format in [Format::Rar, Format::Zip, Format::Seven] {
+    for format in [Format::Rar, Format::Zip, Format::Seven, Format::Betlog] {
         eprintln!("{format:?}");
         round_trip(format, " sp@ce / 密碼 🔑 ");
     }
@@ -338,7 +338,7 @@ fn selected_files_folders_and_modified_times() {
     file.set_modified(mtime).unwrap();
     drop(file);
     fs::write(input.join("other"), b"skip").unwrap();
-    for ext in ["rar", "7z", "zip", "tar.zst"] {
+    for ext in ["rar", "7z", "zip", "tar.zst", "betlog"] {
         let archive = dir.path().join(format!("archive.{ext}"));
         let dest = dir.path().join(ext);
         job(Action::Create, &input, Some(&archive), "")
@@ -422,7 +422,7 @@ fn select_one_encrypted_file_by_name() {
     fs::create_dir(&src).unwrap();
     fs::write(src.join("keep"), b"important").unwrap();
     fs::write(src.join("skip"), vec![42; MIB]).unwrap();
-    for ext in ["rar", "zip", "7z"] {
+    for ext in ["rar", "zip", "7z", "betlog"] {
         let archive = dir.path().join(format!("protected.{ext}"));
         let dest = dir.path().join(ext);
         job(Action::Create, &src, Some(&archive), "key")

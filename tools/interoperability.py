@@ -58,6 +58,17 @@ def main():
             if not (out / "empty").is_dir() or {p.name: sha(p) for p in out.iterdir() if p.is_file()} != expected:
                 raise RuntimeError(f"File mismatch for {name}")
 
+        cuda = b"unavailable" not in run(root, UZ, "info")
+        pairs = [("cpu", "cuda"), ("cuda", "cpu")] if cuda else [("cpu", "cpu")]
+        for writer, reader in pairs:
+            archive = writer + ".betlog"
+            run(root, UZ, "create", archive, base, "--level", "fast", "--device", writer,
+                "--password-stdin", secret=SECRET)
+            run(root, UZ, "extract", archive, "-o", "from-" + writer, "--device", reader,
+                "--password-stdin", secret=SECRET)
+            verify("from-" + writer)
+            print(f"Encrypted BETLOG {writer} -> {reader} OK")
+
         for ext in ["rar", "zip", "7z"]:
             archive = "protected." + ext
             run(root, UZ, "create", archive, base, "--password-stdin", secret=SECRET)
@@ -147,7 +158,7 @@ def main():
                 run(root, codec, "-t", "check." + ext)
                 print(f"{name} verification OK")
         lz4 = find("lz4", root / "absent")
-        if lz4 and b"CUDA (LZ4): unavailable" not in run(root, UZ, "info"):
+        if lz4 and cuda:
             run(root, UZ, "create", "cuda.tar.lz4", base, "--device", "cuda")
             run(root, lz4, "-d", "cuda.tar.lz4", "decoded.tar")
             with tarfile.open(root / "decoded.tar") as tar:

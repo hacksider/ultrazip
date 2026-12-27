@@ -82,10 +82,10 @@ def run(args):
         for fmt in args.formats:
             writers = {"UltraZip": [uz, "create", f"ultra.{fmt}", "input", "--level", args.level, *jobs]}
             if fmt == "rar" and rar:
-                speed = ["-m1"] if args.level == "fast" else []
+                speed = {"fast": ["-m1"], "best": ["-m5"]}.get(args.level, [])
                 writers["WinRAR"] = [rar, "a", "-cfg-", "-idq", *speed, "rar.rar", "input"]
             if fmt in ["zip", "7z"] and seven:
-                speed = ["-mx=1", "-mmt=on"] if args.level == "fast" else []
+                speed = {"fast": ["-mx=1", "-mmt=on"], "best": ["-mx=9", "-mmt=on"]}.get(args.level, [])
                 writers["7-Zip"] = [seven, "a", *speed, f"seven.{fmt}", "input"]
             archives = {}
             for name, command in writers.items():
@@ -130,10 +130,10 @@ if __name__ == "__main__":
                         help="Keep one file per MiB or concatenate the same bytes into a single file.")
     parser.add_argument("--threads", type=int, help="Set the worker budget for UltraZip only.")
     parser.add_argument("--ultrazip-only", action="store_true", help="Skip external reference tools.")
-    parser.add_argument("--level", choices=["balanced", "fast"], default="balanced")
+    parser.add_argument("--level", choices=["balanced", "fast", "best"], default="balanced")
     binary = "ultrazip.exe" if os.name == "nt" else "ultrazip"
     parser.add_argument("--exe", type=Path, default=ROOT / "target/release" / binary)
-    parser.add_argument("--formats", nargs="+", choices=["rar", "zip", "7z", "cab", "tar", "tar.gz",
+    parser.add_argument("--formats", nargs="+", choices=["betlog", "rar", "zip", "7z", "cab", "tar", "tar.gz",
                         "tar.bz2", "tar.xz", "tar.zst", "tar.lz4", "tar.br", "tar.lzma"],
-                        default=["rar", "zip", "7z", "tar.zst", "tar.lz4"])
+                        default=["betlog", "rar", "zip", "7z", "tar.zst", "tar.lz4"])
     run(parser.parse_args())

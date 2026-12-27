@@ -3,7 +3,7 @@ use rayon::prelude::*;
 use std::io::{BufRead, BufReader};
 use twox_hash::XxHash32;
 
-const BLOCK: usize = 64 * 1024;
+pub(crate) const BLOCK: usize = 64 * 1024;
 const BATCH: usize = 32 * MIB;
 
 // The upstream decoder accepts EOF instead of a block header for legacy
@@ -44,7 +44,7 @@ pub(super) fn decoder(mut input: BufReader<File>) -> io::Result<Box<dyn Read>> {
 }
 
 #[cfg(ultrazip_ptx)]
-mod cuda;
+pub(crate) mod cuda;
 
 pub fn cuda_device() -> Option<String> {
     #[cfg(ultrazip_ptx)]

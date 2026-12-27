@@ -25,6 +25,9 @@ struct Args {
     /// Maximum total expanded bytes for extraction and tests (default 1 TiB)
     #[arg(long, global = true)]
     max_bytes: Option<u64>,
+    /// CPU or hybrid CUDA for BETLOG, or LZ4 compression
+    #[arg(long, global = true, value_enum, default_value_t)]
+    device: Device,
 }
 
 #[derive(Subcommand)]
@@ -37,9 +40,6 @@ enum Command {
         inputs: Vec<PathBuf>,
         #[arg(long, value_enum, default_value_t)]
         level: Level,
-        /// CPU or CUDA for LZ4 compression
-        #[arg(long, value_enum, default_value_t)]
-        device: Device,
     },
     /// Print the archive directory
     #[command(visible_alias = "l")]
@@ -71,25 +71,24 @@ fn main() -> Result<()> {
                 ultrazip::threads()
             );
             println!(
-                "CUDA (LZ4): {}",
+                "CUDA (LZ4 and BETLOG): {}",
                 ultrazip::cuda_device().as_deref().unwrap_or("unavailable")
             );
             println!(
                 "Read and write: {}",
                 Format::ALL.map(Format::suffix).join(", ")
             );
-            println!("Password protection: RAR, ZIP, 7z");
+            println!("Password protection: RAR, ZIP, 7z, BETLOG");
+            println!("BETLOG memory window: {} MiB", ultrazip::betlog_batch_mib());
             return Ok(());
         }
         Command::Create {
             archive,
             inputs,
             level,
-            device,
         } => {
             let mut job = Job::new(Action::Create, inputs, Some(archive));
             job.level = level;
-            job.device = device;
             job
         }
         Command::List { archive } => Job::new(Action::List, vec![archive], None),
@@ -108,6 +107,7 @@ fn main() -> Result<()> {
             job
         }
     };
+    job.device = args.device;
     if let Some(threads) = args.threads {
         job.workers = threads;
     }
@@ -153,7 +153,7 @@ fn main() -> Result<()> {
             report.archive_bytes as f64 / MIB as f64,
             secs,
             report.plain_bytes as f64 / MIB as f64 / secs,
-            if report.cuda { "CUDA" } else { "CPU" }
+            if report.cuda { "CPU + CUDA" } else { "CPU" }
         );
         if let Some(output) = report.output {
             println!("{}", output.display());

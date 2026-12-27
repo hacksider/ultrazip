@@ -31,17 +31,19 @@ pub(super) fn device() -> Option<String> {
     context().ok()?.name().ok()
 }
 
-pub(super) struct Gpu {
+pub(crate) struct Gpu {
     stream: Arc<CudaStream>,
     kernel: CudaFunction,
     pack: CudaFunction,
+    decode: CudaFunction,
+    starts: CudaSlice<u32>,
     input: CudaSlice<u8>,
     output: CudaSlice<u8>,
     lengths: CudaSlice<u32>,
 }
 
 impl Gpu {
-    pub(super) fn new() -> Result<Self> {
+    pub(crate) fn new() -> Result<Self> {
         let ctx = context()?;
         let stream = ctx.new_stream()?;
         let module = ctx.load_module(Ptx::from_src(include_str!(concat!(
@@ -51,6 +53,8 @@ impl Gpu {
         Ok(Self {
             kernel: module.load_function("compress_lz4")?,
             pack: module.load_function("pack_lz4")?,
+            decode: module.load_function("decompress_lz4")?,
+            starts: stream.alloc_zeros(BATCH / BLOCK + 1)?,
             input: stream.alloc_zeros(BATCH)?,
             output: stream.alloc_zeros(BATCH)?,
             lengths: stream.alloc_zeros(BATCH / BLOCK)?,
@@ -58,7 +62,7 @@ impl Gpu {
         })
     }
 
-    pub(super) fn compress(
+    pub(crate) fn compress(
         &mut self,
         data: &[u8],
         result: &mut [u8],
@@ -123,5 +127,58 @@ impl Gpu {
             self.stream.synchronize()?;
         }
         Ok(offsets)
+    }
+
+    pub(crate) fn decompress(&mut self, blocks: &[(&[u8], usize)]) -> Result<Vec<u8>> {
+        ensure!(
+            !blocks.is_empty() && blocks.len() <= BATCH / BLOCK,
+            "Invalid decode batch"
+        );
+        let mut packed = Vec::new();
+        let mut offsets = vec![0_u32];
+        let mut sizes = Vec::with_capacity(blocks.len());
+        for &(data, size) in blocks {
+            ensure!(
+                !data.is_empty() && data.len() < size && size <= BLOCK,
+                "Invalid compressed length"
+            );
+            packed.extend_from_slice(data);
+            offsets.push(packed.len() as u32);
+            sizes.push(size as u32);
+        }
+        self.stream.memcpy_htod(&packed, &mut self.input)?;
+        self.stream.memcpy_htod(&offsets, &mut self.starts)?;
+        self.stream.memcpy_htod(&sizes, &mut self.lengths)?;
+        let count = blocks.len() as i32;
+        let mut args = self.stream.launch_builder(&self.decode);
+        args.arg(&self.input)
+            .arg(&mut self.output)
+            .arg(&self.starts)
+            .arg(&mut self.lengths)
+            .arg(&count);
+        let config = LaunchConfig {
+            grid_dim: (blocks.len().div_ceil(4) as u32, 1, 1),
+            block_dim: (128, 1, 1),
+            shared_mem_bytes: 0,
+        };
+        // SAFETY: validated starts partition input, and each warp owns one
+        // BLOCK-sized slot. The kernel bounds every literal and match.
+        unsafe {
+            args.launch(config)?;
+        }
+        let mut result = vec![0_u8; BLOCK * blocks.len()];
+        self.stream
+            .memcpy_dtoh(&self.lengths.slice(..blocks.len()), &mut sizes)?;
+        self.stream
+            .memcpy_dtoh(&self.output.slice(..result.len()), &mut result)?;
+        self.stream.synchronize()?;
+        ensure!(
+            sizes
+                .iter()
+                .zip(blocks)
+                .all(|(&n, &(_, expected))| n as usize == expected),
+            "Invalid LZ4 sequence"
+        );
+        Ok(result)
     }
 }

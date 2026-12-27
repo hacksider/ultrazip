@@ -1,6 +1,6 @@
 [package]
 name = "ultrazip"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.93"
 description = "Fast desktop and command-line archive manager"
@@ -21,7 +21,9 @@ desktop = ["dep:eframe", "dep:egui-phosphor", "dep:rfd", "dep:open"]
 cuda = ["dep:cudarc"]
 
 [dependencies]
+aes-gcm = { version = "0.10.3", features = ["zeroize"] }
 anyhow = "1"
+argon2 = { version = "0.5.3", features = ["zeroize"] }
 brotli = "9.1.5"
 bzip2 = "0.6"
 cab = "0.6"
@@ -30,6 +32,7 @@ cudarc = { version = "0.19.10", optional = true, default-features = false, featu
 eframe = { version = "0.33.3", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 egui-phosphor = { version = "0.11", optional = true }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+getrandom = "0.4"
 lz4_flex = "0.14"
 lzma-rust2 = "0.27"
 open = { version = "5", optional = true }
@@ -43,6 +46,7 @@ tempfile = "3"
 time = "0.3"
 twox-hash = { version = "2", default-features = false, features = ["xxhash32"] }
 walkdir = "2"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
 zeroize = "1"
 zip = "9.10.1"
 zstd = { version = "0.14", features = ["zstdmt"] }
@@ -53,7 +57,7 @@ sha2 = "0.11"
 winresource = "0.1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader", "Win32_System_SystemInformation"] }
 
 [profile.release]
 lto = "thin"

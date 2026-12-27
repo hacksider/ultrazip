@@ -10,6 +10,7 @@ pub enum Format {
     Zip,
     Rar,
     Seven,
+    Betlog,
     Cab,
     Tar,
     TarGz,
@@ -29,10 +30,11 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Zip,
         Self::Rar,
         Self::Seven,
+        Self::Betlog,
         Self::Cab,
         Self::Tar,
         Self::TarGz,
@@ -57,6 +59,7 @@ impl Format {
             Zip => "zip",
             Rar => "rar",
             Seven => "7z",
+            Betlog => "betlog",
             Cab => "cab",
             Tar => "tar",
             TarGz => "tar.gz",
@@ -77,7 +80,7 @@ impl Format {
     }
 
     pub fn supports_password(self) -> bool {
-        matches!(self, Self::Zip | Self::Rar | Self::Seven)
+        matches!(self, Self::Zip | Self::Rar | Self::Seven | Self::Betlog)
     }
 
     pub fn single(self) -> bool {
@@ -120,7 +123,9 @@ impl Format {
         let mut header = [0; 8];
         let n = File::open(path)?.read(&mut header)?;
         let bytes = &header[..n];
-        if bytes.starts_with(b"Rar!\x1a\x07") || bytes.starts_with(b"RE~^") {
+        if bytes == crate::betlog::MAGIC {
+            Ok(Self::Betlog)
+        } else if bytes.starts_with(b"Rar!\x1a\x07") || bytes.starts_with(b"RE~^") {
             Ok(Self::Rar)
         } else if bytes.starts_with(b"7z\xbc\xaf\x27\x1c") {
             Ok(Self::Seven)

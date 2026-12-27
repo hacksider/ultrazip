@@ -110,3 +110,54 @@ extern "C" __global__ void pack_lz4(const byte *slots, const unsigned *lengths, 
     for (unsigned i = threadIdx.x; i < n; i += blockDim.x)
         packed[offset + i] = slots[id * BLOCK + i];
 }
+
+// Decode independent LZ4 sequences into disjoint output slots. The host
+// validates both offset arrays and the expected sizes before launching.
+__device__ inline int read_length(const byte *src, int &ip, int end, int value) {
+    if (value == 15) {
+        int n;
+        do {
+            if (ip >= end) return -1;
+            n = src[ip++];
+            value += n;
+            if (value > BLOCK) return -1;
+        } while (n == 255);
+    }
+    return value;
+}
+
+extern "C" __global__ void decompress_lz4(const byte *packed, byte *output,
+        const unsigned *offsets, unsigned *sizes, int count) {
+    int id = (blockIdx.x * blockDim.x + threadIdx.x) / 32, lane = threadIdx.x % 32;
+    if (id >= count) return;
+    int ip = offsets[id], end = offsets[id + 1], op = 0;
+    int expected = __shfl_sync(FULL, lane == 0 ? sizes[id] : 0u, 0);
+    if (lane == 0) sizes[id] = 0;
+    byte *dst = output + id * BLOCK;
+    while (ip < end) {
+        int token = packed[ip++];
+        int lit = read_length(packed, ip, end, token >> 4);
+        if (lit < 0 || lit > end - ip || lit > expected - op) return;
+        for (int i = lane; i < lit; i += 32) dst[op + i] = packed[ip + i];
+        __syncwarp();
+        op += lit;
+        ip += lit;
+        if (ip == end) {
+            if (lane == 0 && op == expected) sizes[id] = expected;
+            return;
+        }
+        if (ip + 2 > end) return;
+        int distance = packed[ip] | (unsigned(packed[ip + 1]) << 8);
+        ip += 2;
+        if (distance == 0 || distance > op) return;
+        int matched = read_length(packed, ip, end, token & 15);
+        if (matched < 0 || matched + 4 > expected - op) return;
+        matched += 4;
+        // Matches may overlap. Repeat the initial window without reading
+        // bytes being produced by another lane in this warp.
+        for (int i = lane; i < matched; i += 32)
+            dst[op + i] = dst[op - distance + (i % distance)];
+        __syncwarp();
+        op += matched;
+    }
+}

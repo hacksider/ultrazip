@@ -1,0 +1,488 @@
+mod codec;
+mod crypto;
+mod device;
+mod numbers;
+
+use super::*;
+use crate::lz4::BLOCK;
+use crypto::Records;
+use device::Engine;
+use rayon::prelude::*;
+use std::{
+    collections::HashMap,
+    io::{BufReader, Cursor, Seek, SeekFrom},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use xxhash_rust::xxh3::xxh3_64;
+
+pub(crate) const MAGIC: &[u8; 8] = b"BETLOG\x1a\x01";
+const PREFIX: usize = 48;
+const ENCRYPTED: u8 = 1;
+const MANIFEST_LIMIT: usize = 128 * MIB;
+
+// The batch size determines the backward-reference window. Store its log
+// in the file so another machine can decode it with a fixed upper bound.
+pub(crate) fn batch_log() -> u8 {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut info = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the initialized length describes the entire writable structure.
+        if unsafe { GlobalMemoryStatusEx(&mut info) } != 0 {
+            return match info.ullAvailPhys / (MIB as u64) {
+                0..=511 => 6,
+                512..=2047 => 7,
+                2048..=4095 => 8,
+                _ => 9,
+            };
+        }
+    }
+    8
+}
+
+fn take_hash(data: &mut Vec<u8>) -> Result<u64> {
+    let start = data
+        .len()
+        .checked_sub(8)
+        .context("Truncated BETLOG checksum")?;
+    let hash = u64::from_le_bytes(data[start..].try_into()?);
+    data.truncate(start);
+    Ok(hash)
+}
+
+fn number<const N: usize>(reader: &mut impl Read) -> Result<[u8; N]> {
+    let mut bytes = [0; N];
+    reader.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn write_manifest(job: &Job, sources: &[Source], out: &mut Output, log: u8) -> Result<Records> {
+    let mut meta = Vec::new();
+    meta.extend((sources.len() as u32).to_le_bytes());
+    for source in sources {
+        let name = source.entry.name.as_bytes();
+        ensure!(
+            meta.len() + name.len() + 21 <= MANIFEST_LIMIT,
+            "BETLOG directory is too large"
+        );
+        let stamp = source
+            .metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .and_then(|time| u64::try_from(time.as_nanos()).ok())
+            .unwrap_or(u64::MAX);
+        meta.push(u8::from(source.entry.directory));
+        meta.extend(source.size().to_le_bytes());
+        meta.extend(stamp.to_le_bytes());
+        meta.extend((name.len() as u32).to_le_bytes());
+        meta.extend_from_slice(name);
+    }
+    let mut data = Vec::from((meta.len() as u32).to_le_bytes());
+    data.extend(zstd::bulk::compress(&meta, 3)?);
+    let mut prefix = [0; PREFIX];
+    prefix[..8].copy_from_slice(MAGIC);
+    prefix[9] = log;
+    let overhead = if job.secret().is_some() {
+        prefix[8] = ENCRYPTED;
+        getrandom::fill(&mut prefix[12..28]).context("Cannot generate archive salt")?;
+        16
+    } else {
+        8
+    };
+    prefix[44..].copy_from_slice(&((data.len() + overhead) as u32).to_le_bytes());
+    let records = Records::new(job, prefix)?;
+    records.seal(0, &mut data)?;
+    out.write_all(&prefix)?;
+    out.write_all(&data)?;
+    Ok(records)
+}
+
+type Times = Vec<Option<SystemTime>>;
+
+fn read_manifest(out: &mut Contents, input: &mut impl Read) -> Result<(Records, usize, Times)> {
+    let prefix: [u8; PREFIX] = number(input)?;
+    ensure!(
+        &prefix[..8] == MAGIC
+            && prefix[8] <= ENCRYPTED
+            && (6..=9).contains(&prefix[9])
+            && prefix[10..12] == [0; 2]
+            && prefix[28..44] == [0; 16],
+        "Unsupported BETLOG header"
+    );
+    let encrypted = prefix[8] == ENCRYPTED;
+    let count = u32::from_le_bytes(prefix[44..].try_into()?) as usize;
+    ensure!(
+        (12..=MANIFEST_LIMIT + MIB).contains(&count),
+        "Invalid BETLOG directory size"
+    );
+    let records = Records::new(out.job, prefix)?;
+    let mut data = vec![0; count];
+    input.read_exact(&mut data)?;
+    records.open(0, &mut data)?;
+    ensure!(data.len() >= 4, "Missing BETLOG directory");
+    let expected = u32::from_le_bytes(data[..4].try_into()?) as usize;
+    ensure!(
+        (4..=MANIFEST_LIMIT).contains(&expected),
+        "Invalid BETLOG directory"
+    );
+    let mut decoder = zstd::bulk::Decompressor::new()?;
+    decoder.window_log_max(27)?;
+    let meta = decoder.decompress(&data[4..], expected)?;
+    ensure!(meta.len() == expected, "Truncated BETLOG directory");
+    let mut cursor = Cursor::new(meta.as_slice());
+    let entries = u32::from_le_bytes(number(&mut cursor)?) as usize;
+    ensure!(
+        (1..=MAX_ENTRIES).contains(&entries) && entries <= expected / 22,
+        "Invalid BETLOG file count"
+    );
+    let mut times = Vec::with_capacity(entries);
+    for _ in 0..entries {
+        let [kind] = number(&mut cursor)?;
+        let size = u64::from_le_bytes(number(&mut cursor)?);
+        let stamp = u64::from_le_bytes(number(&mut cursor)?);
+        let len = u32::from_le_bytes(number(&mut cursor)?) as usize;
+        ensure!(
+            kind <= 1 && (kind == 0 || size == 0) && len > 0,
+            "Invalid directory entry"
+        );
+        let start = cursor.position() as usize;
+        let name = meta
+            .get(start..start + len)
+            .context("Invalid BETLOG path length")?;
+        cursor.set_position((start + len) as u64);
+        out.add(std::str::from_utf8(name)?, Some(size), kind == 1, encrypted)?;
+        times.push(if stamp == u64::MAX {
+            None
+        } else {
+            UNIX_EPOCH.checked_add(Duration::from_nanos(stamp))
+        });
+    }
+    ensure!(
+        cursor.position() == meta.len() as u64,
+        "Unexpected BETLOG metadata"
+    );
+    Ok((records, 1usize << prefix[9], times))
+}
+
+fn encode_batch(
+    job: &Job,
+    engine: &mut Engine,
+    records: &Records,
+    raw: &[u8],
+    first: u64,
+    out: &mut Output,
+) -> Result<()> {
+    let hashes: Vec<_> = raw.par_chunks(BLOCK).map(xxh3_64).collect();
+    let count = hashes.len();
+    let block = |i: usize| &raw[i * BLOCK..raw.len().min((i + 1) * BLOCK)];
+    let mut seen = HashMap::with_capacity(count);
+    let mut repeats = vec![None; count];
+    for (i, &hash) in hashes.iter().enumerate() {
+        let original = *seen.entry(hash).or_insert(i);
+        // A hash is a lookup hint only. Reuse requires an exact byte match.
+        if original != i && block(original) == block(i) {
+            repeats[i] = Some(original);
+        }
+    }
+    let encode = |i: usize, packed: Option<&device::Packed>| -> Result<Vec<u8>> {
+        job.progress.check()?;
+        let chunk = block(i);
+        let (kind, mut payload) = if let Some(index) = repeats[i] {
+            (codec::REPEAT, (index as u16).to_le_bytes().to_vec())
+        } else if let Some(gpu) = packed {
+            let compressed = gpu.block(i);
+            if chunk.iter().all(|&b| b == chunk[0]) {
+                (codec::RUN, vec![chunk[0]])
+            } else if job.level == Level::Best {
+                let cpu = codec::encode(chunk, job.level)?;
+                if !compressed.is_empty() && compressed.len() < cpu.1.len() {
+                    (codec::LZ4, compressed.to_vec())
+                } else {
+                    cpu
+                }
+            } else if compressed.is_empty() {
+                (codec::STORE, chunk.to_vec())
+            } else {
+                (codec::LZ4, compressed.to_vec())
+            }
+        } else {
+            codec::encode(chunk, job.level)?
+        };
+        payload.push(kind);
+        payload.extend(hashes[i].to_le_bytes());
+        records.seal(first + i as u64, &mut payload)?;
+        Ok(payload)
+    };
+    // While CUDA processes a contiguous prefix, the CPU compresses and
+    // authenticates the remaining blocks. Only the final writes are ordered.
+    let split = engine.share(count, job.workers);
+    let (packed, tail) = rayon::join(
+        || engine.compress(job, &raw[..(split * BLOCK).min(raw.len())]),
+        || {
+            (split..count)
+                .into_par_iter()
+                .map(|i| encode(i, None))
+                .collect::<Result<Vec<_>>>()
+        },
+    );
+    let packed = packed?;
+    let tail = tail?;
+    let head = (0..split)
+        .into_par_iter()
+        .map(|i| encode(i, packed.as_ref()))
+        .collect::<Result<Vec<_>>>()?;
+    for payload in head.into_iter().chain(tail) {
+        out.write_all(&(payload.len() as u32).to_le_bytes())?;
+        out.write_all(&payload)?;
+    }
+    Ok(())
+}
+
+pub(super) fn create(job: &Job, sources: &[Source], out: &mut Output) -> Result<()> {
+    let log = batch_log();
+    let records = write_manifest(job, sources, out, log)?;
+    let total = job.progress.bytes().1;
+    let mut engine = Engine::new(job, total)?;
+    let capacity = total.min((BLOCK << log) as u64) as usize;
+    if capacity == 0 {
+        return Ok(());
+    }
+    let mut raw = vec![0; capacity];
+    let mut files = sources.iter().filter(|s| s.size() > 0).peekable();
+    let mut offset = 0;
+    let mut first = 1;
+    while files.peek().is_some() {
+        // Read disjoint file ranges directly into the batch. Files may span
+        // batches and short files share blocks without any alignment padding.
+        let mut slices = Vec::new();
+        let mut spare = raw.as_mut_slice();
+        while !spare.is_empty()
+            && let Some(&source) = files.peek()
+        {
+            let n = (source.size() - offset).min(spare.len() as u64) as usize;
+            let (dest, next) = spare.split_at_mut(n);
+            slices.push((source, offset, dest));
+            spare = next;
+            offset += n as u64;
+            if offset == source.size() {
+                files.next();
+                offset = 0;
+            }
+        }
+        let used = capacity - spare.len();
+        slices
+            .into_par_iter()
+            .try_for_each(|(source, offset, dest)| -> Result<()> {
+                job.progress.check()?;
+                let mut file = File::open(&source.path)?;
+                if offset != 0 {
+                    file.seek(SeekFrom::Start(offset))?;
+                }
+                for chunk in dest.chunks_mut(MIB) {
+                    job.progress.check()?;
+                    file.read_exact(chunk)?;
+                    job.progress.done.fetch_add(chunk.len() as u64, Relaxed);
+                }
+                if offset + dest.len() as u64 == source.size() {
+                    ensure!(file.read(&mut [0])? == 0, "File changed during compression");
+                }
+                Ok(())
+            })?;
+        encode_batch(job, &mut engine, &records, &raw[..used], first, out)?;
+        first += used.div_ceil(BLOCK) as u64;
+    }
+    Ok(())
+}
+
+struct Part {
+    kind: u8,
+    hash: u64,
+    size: usize,
+    data: Vec<u8>,
+}
+
+impl Part {
+    fn open(&mut self, records: &Records, id: u64) -> Result<()> {
+        records.open(id, &mut self.data)?;
+        self.hash = take_hash(&mut self.data)?;
+        self.kind = self.data.pop().context("Missing BETLOG block type")?;
+        Ok(())
+    }
+
+    fn decode(&mut self, packed: Option<&[u8]>) -> Result<()> {
+        match self.kind {
+            codec::REPEAT => {
+                ensure!(self.data.len() == 2, "Invalid BETLOG reference");
+                return Ok(());
+            }
+            codec::STORE => ensure!(self.data.len() == self.size, "Invalid raw block size"),
+            codec::LZ4 if packed.is_some() => self.data = packed.unwrap()[..self.size].to_vec(),
+            _ => self.data = codec::decode(self.kind, &self.data, self.size)?,
+        }
+        ensure!(
+            xxh3_64(&self.data) == self.hash,
+            "BETLOG block checksum mismatch"
+        );
+        Ok(())
+    }
+}
+
+fn decode_batch(
+    job: &Job,
+    engine: &mut Engine,
+    records: &Records,
+    parts: &mut [Part],
+    first: u64,
+) -> Result<()> {
+    let split = engine.share(parts.len(), job.workers);
+    let (head, tail) = parts.split_at_mut(split);
+    head.par_iter_mut()
+        .enumerate()
+        .try_for_each(|(i, part)| part.open(records, first + i as u64))?;
+    let inputs: Vec<_> = head
+        .iter()
+        .filter(|p| p.kind == codec::LZ4)
+        .map(|p| (p.data.as_slice(), p.size))
+        .collect();
+    let (result, rest) = rayon::join(
+        || engine.decompress(job, &inputs),
+        || {
+            tail.par_iter_mut()
+                .enumerate()
+                .try_for_each(|(index, part)| {
+                    job.progress.check()?;
+                    part.open(records, first + (split + index) as u64)?;
+                    part.decode(None)
+                })
+        },
+    );
+    rest?;
+    let gpu = result?;
+    let mut blocks = gpu.as_ref().map(|data| data.chunks(BLOCK));
+    for part in head {
+        let slot = if part.kind == codec::LZ4 {
+            blocks.as_mut().and_then(Iterator::next)
+        } else {
+            None
+        };
+        part.decode(slot)?;
+    }
+    Ok(())
+}
+
+pub(super) fn read(path: &Path, out: &mut Contents) -> Result<()> {
+    let mut input = BufReader::with_capacity(BUFFER, File::open(path)?);
+    let (records, count, times) = read_manifest(out, &mut input)?;
+    if out.listing() {
+        return Ok(());
+    }
+    let job = out.job;
+    let mut engine = Engine::new(job, out.declared)?;
+    let mut remaining = out.declared;
+    let mut first = 1;
+    let mut members = out
+        .entries
+        .iter()
+        .zip(times)
+        .filter(|(entry, _)| !entry.directory);
+    let mut active: Option<(Box<dyn Write>, u64)> = None;
+    let mut consume = |blocks: &[&[u8]]| -> Result<()> {
+        let total: usize = blocks.iter().map(|b| b.len()).sum();
+        let write = |target: &mut dyn Write, mut pos: usize, mut count: usize| -> io::Result<()> {
+            while count != 0 {
+                let src = &blocks[pos / BLOCK][pos % BLOCK..];
+                let n = count.min(src.len());
+                target.write_all(&src[..n])?;
+                count -= n;
+                pos += n;
+            }
+            Ok(())
+        };
+        let mut pos = 0;
+        // At most one file crosses a batch boundary. Stream it in order.
+        // All complete members can be written independently from borrowed
+        // block slices, including duplicate data, without concatenating.
+        if let Some((writer, left)) = &mut active {
+            pos = (*left).min(total as u64) as usize;
+            write(writer, 0, pos)?;
+            *left -= pos as u64;
+            if *left > 0 {
+                return Ok(());
+            }
+            writer.flush()?;
+            active = None;
+        }
+        let mut complete = Vec::new();
+        for (entry, modified) in members.by_ref() {
+            let size = entry.size.unwrap();
+            if size > (total - pos) as u64 {
+                let mut writer = out.writer(&entry.name, modified)?;
+                write(&mut writer, pos, total - pos)?;
+                active = Some((writer, size - (total - pos) as u64));
+                pos = total;
+                break;
+            }
+            complete.push((&entry.name, modified, pos, size as usize));
+            pos += size as usize;
+        }
+        ensure!(pos == total, "Surplus BETLOG data");
+        complete
+            .into_par_iter()
+            .try_for_each(|(name, time, pos, size)| {
+                let mut writer = out.writer(name, time)?;
+                write(&mut writer, pos, size)?;
+                writer.flush()
+            })?;
+        Ok(())
+    };
+    while remaining > 0 {
+        job.progress.check()?;
+        let mut batch = Vec::with_capacity(count);
+        while batch.len() < count && remaining > 0 {
+            let len = u32::from_le_bytes(number(&mut input)?) as usize;
+            let size = remaining.min(BLOCK as u64) as usize;
+            ensure!(
+                (10..=size.max(2) + 25).contains(&len),
+                "Invalid BETLOG record length"
+            );
+            let mut data = vec![0; len];
+            input.read_exact(&mut data)?;
+            batch.push(Part {
+                kind: 0,
+                hash: 0,
+                size,
+                data,
+            });
+            remaining -= size as u64;
+        }
+        decode_batch(job, &mut engine, &records, &mut batch, first)?;
+        let mut blocks = Vec::with_capacity(batch.len());
+        for (i, part) in batch.iter().enumerate() {
+            if part.kind == codec::REPEAT {
+                let index = u16::from_le_bytes(part.data.as_slice().try_into()?) as usize;
+                ensure!(
+                    index < i
+                        && batch[index].kind != codec::REPEAT
+                        && batch[index].size == part.size
+                        && batch[index].hash == part.hash,
+                    "Invalid BETLOG backward reference"
+                );
+                blocks.push(batch[index].data.as_slice());
+            } else {
+                blocks.push(part.data.as_slice());
+            }
+        }
+        consume(&blocks)?;
+        first += batch.len() as u64;
+    }
+    consume(&[])?;
+    ensure!(
+        active.is_none() && input.read(&mut [0])? == 0,
+        "Incomplete or trailing BETLOG data"
+    );
+    Ok(())
+}

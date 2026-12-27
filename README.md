@@ -1,4 +1,4 @@
-# UltraZip 0.3.1
+# UltraZip 0.4.0
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip. See the [performance comparison with 7-Zip and WinRAR](BENCHMARKS.md) for measured speed and archive sizes.
 
@@ -6,7 +6,7 @@ UltraZip is a native Rust desktop app and command-line tool for Windows x64. Bot
 
 For Windows x64, run the versioned **-setup.exe** to install UltraZip for your account. It adds a Start menu entry and offers a desktop shortcut. You can remove it from Installed apps. The portable ZIP contains the same programs. Extract it and open **ultrazip-desktop.exe**. Both packages are unsigned and leave file associations and PATH unchanged.
 
-- **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt a ZIP, RAR, or 7z.
+- **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt ZIP, RAR, 7z or BETLOG.
 - **Extract** — Drop an archive onto the window or press **Ctrl+O**. For encrypted names, enter the password and press Enter. For encrypted contents, enter the password before testing or extracting.
 - **Choose files** — Filter the list and check files or folders to extract only those entries. With nothing checked, **Extract all** restores the whole archive. Filtering alone never changes the selection.
 - **Test** decodes and checks the archive without creating output files. **Show folder** opens the destination after a successful operation.
@@ -17,6 +17,7 @@ Dropping one recognized archive into an empty window opens it. To put an existin
 
 | Archive or stream | Create, list, test and extract | Password support |
 | --- | --- | --- |
+| BETLOG | UltraZip’s own .betlog format, with parallel blocks, duplicate detection and specialized encodings for logs and numbers. | AES-256-GCM protects names and data |
 | RAR | Writes RAR 5. Reads modern and legacy RAR, including solid archives and split sets opened from the first part. | Encrypts names and data |
 | ZIP | Deflate with ZIP64 for large entries. Reads ZIP-based containers such as JAR, APK, EPUB and CBZ. | Writes AES-256. Reads AES and traditional ZipCrypto. ZIP names stay visible. |
 | 7z | LZMA2 with independent groups | Encrypts names and data |
@@ -32,6 +33,8 @@ Run these examples from PowerShell in the portable folder. Substitute your paths
 
 ~~~powershell
 .\ultrazip.exe info
+.\ultrazip.exe create backup.betlog .\Projects -p
+.\ultrazip.exe extract backup.betlog -o .\ProjectsCopy -p
 .\ultrazip.exe create backup.rar .\Photos .\Notes -p
 .\ultrazip.exe list backup.rar -p
 .\ultrazip.exe test backup.rar -p
@@ -50,13 +53,22 @@ Run these examples from PowerShell in the portable folder. Substitute your paths
 - **--level** accepts **fast**, **balanced** (default), and **best**. These are effort presets. The smallest result depends on the data. TAR stores files. CAB and LZ4 each use a fixed setting.
 - The command returns a nonzero status on failure. An asterisk in a listing marks encrypted contents. Listing visible metadata does not verify a password.
 
+## BETLOG
+
+Choose **.betlog** when you control both ends of a backup. Only UltraZip currently reads this format. Keep a working copy of the app and test your backups. Use ZIP or another standard format for sharing with other tools.
+
+- **Fast** uses LZ4 for speed. **Balanced** combines Zstandard with reversible transforms for numeric fields and repeated columns. **Best** tries additional encodings and keeps the smallest candidate for each block. Files share blocks so small files can compress together. Raw storage avoids expanding incompressible payloads, though headers and checksums still take space.
+- The engine divides data into 64 KiB blocks, detects repeated blocks by byte comparison, and compresses and verifies blocks in parallel. Creation uses 4 to 32 MiB of input per batch based on available Windows RAM. Temporary buffers, workers, metadata and key derivation require additional memory. Extraction reads the original window size and writes independent files concurrently. Selected extraction still verifies all blocks.
+- **--device cpu** works on every supported PC. **--device cuda** shares compression and decompression between the CPU and an NVIDIA GPU for eligible LZ4 blocks. **Auto** tries CUDA for inputs of at least 256 MiB and otherwise uses the CPU. Files can move between CPU and CUDA machines. Transfers and driver startup can outweigh any gain. Device choice can change compressed size.
+- Without a password, XXH3 checksums detect accidental corruption. With a password, [Argon2id](https://www.rfc-editor.org/rfc/rfc9106.html) derives a per-archive key using a fresh random salt, 64 MiB, three passes and four lanes. [AES-256-GCM](https://docs.rs/aes-gcm/0.10.3/aes_gcm/) authenticates the directory, header and numbered blocks. Encryption and decryption run in parallel on the CPU with AES hardware acceleration where available. The GPU handles compression work only. Encrypted archives still reveal approximate size and block lengths.
+
 ## Performance
 
 The engine detects the logical CPU count. **-j** sets the worker budget. Individual codecs may use fewer workers or their own I/O and helper threads. ZIP uses parallel compression groups and independent file readers. RAR uses the Rust [rars](https://docs.rs/rars/0.13.6/rars/) encoder and decoder, with the expensive filter search reserved for Best. 7z, XZ and Zstandard limit concurrent memory-heavy work. Use **TAR.ZST** for fast general backups and **ZIP** for wide compatibility.
 
 **LZ4** overlaps input reads with compression for jobs of at least 64 MiB. The encoder reuses two 32 MiB input buffers and one output buffer. Both CPU and GPU produce standard independent LZ4 blocks, which any compatible CPU reader can decode.
 
-**CUDA** is optional for creating .lz4 and .tar.lz4. Auto uses the CPU for more than four workers or less than 256 MiB of input. On other jobs, if the first CPU batch takes at least 12 ms to compress, Auto times that same data on CUDA. It switches for the remaining batches only if the estimate covers startup, the trial and data transfers. Auto falls back to CPU if a device operation fails. Explicit CUDA reports an error if unavailable.
+**CUDA for .lz4 and .tar.lz4 creation** is optional. Auto uses the CPU for more than four workers or less than 256 MiB of input. On other jobs, if the first CPU batch takes at least 12 ms to compress, Auto times that same data on CUDA. It switches for the remaining batches only if the estimate covers startup, the trial and data transfers. Auto falls back to CPU if a device operation fails. Explicit CUDA reports an error if unavailable.
 
 ## Extraction and limits
 

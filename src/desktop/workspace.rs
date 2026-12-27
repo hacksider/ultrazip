@@ -18,7 +18,10 @@ impl App {
                 ui.label(RichText::new("Confirm password").font(bold(19.)));
                 ui.add_space(6.);
                 ui.label(
-                    if self.format == Some(Format::Rar) || self.format == Some(Format::Seven) {
+                    if matches!(
+                        self.format,
+                        Some(Format::Rar | Format::Seven | Format::Betlog)
+                    ) {
                         "This will encrypt both file names and contents."
                     } else {
                         "ZIP encrypts file contents. Names remain visible."
@@ -122,7 +125,7 @@ impl App {
             .circle_filled(tag.right_center() - vec2(15., 0.), 3.5, GREEN);
         ui.interact(tag, Id::new("hardware"), Sense::hover())
             .on_hover_text(format!(
-                "Logical CPU threads available to UltraZip\nCUDA for LZ4: {}",
+                "Logical CPU threads available to UltraZip\nCUDA for LZ4 and BETLOG: {}",
                 self.gpu.as_deref().unwrap_or("unavailable")
             ));
         let right_w = (w * 0.35).clamp(340., 406.);
@@ -587,13 +590,44 @@ impl App {
             bold(19.),
             INK,
         );
-        symbol(
-            ui,
-            pos2(r.right() - 33., y + 36.),
-            glyph::SLIDERS_HORIZONTAL,
-            20.,
-            SOFT,
-        );
+        let betlog = if create {
+            self.format() == Format::Betlog
+        } else {
+            self.archive
+                .as_deref()
+                .and_then(|p| Format::from_path(p).ok())
+                == Some(Format::Betlog)
+        };
+        if betlog {
+            let mut menu =
+                ui.new_child(UiBuilder::new().max_rect(rect(x + w - 88., y + 21., 88., 30.)));
+            menu.spacing_mut().interact_size.y = 30.;
+            egui::ComboBox::from_id_salt("betlog-device")
+                .width(88.)
+                .selected_text(match self.device {
+                    Device::Auto => "Auto",
+                    Device::Cpu => "CPU",
+                    Device::Cuda => "CUDA",
+                })
+                .show_ui(&mut menu, |ui| {
+                    ui.selectable_value(&mut self.device, Device::Auto, "Automatic");
+                    ui.selectable_value(&mut self.device, Device::Cpu, "CPU only");
+                    ui.selectable_value(&mut self.device, Device::Cuda, "CPU + CUDA");
+                })
+                .response
+                .on_hover_text(format!(
+                    "Processing device · {} MiB memory window",
+                    ultrazip::betlog_batch_mib()
+                ));
+        } else {
+            symbol(
+                ui,
+                pos2(r.right() - 33., y + 36.),
+                glyph::SLIDERS_HORIZONTAL,
+                20.,
+                SOFT,
+            );
+        }
         line(ui, x, y + 65., w);
         let step = ((r.height() - 153.) / 4.).min(99.);
         let mut top = y + 90.;
@@ -732,7 +766,7 @@ impl App {
             label(
                 ui,
                 pos2(x, top + 36.),
-                "Use ZIP, RAR or 7z for encryption.",
+                "Use ZIP, RAR, 7z or BETLOG.",
                 FontId::proportional(14.),
                 SOFT,
             );
@@ -899,7 +933,7 @@ impl App {
                 .as_ref()
                 .map(|gpu| {
                     format!(
-                        "{}   {gpu}   ·   CUDA available for LZ4",
+                        "{}   {gpu}   ·   CUDA for LZ4 and BETLOG",
                         glyph::GRAPHICS_CARD
                     )
                 })

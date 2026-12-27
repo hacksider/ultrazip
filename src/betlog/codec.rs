@@ -1,0 +1,205 @@
+use super::*;
+use anyhow::bail;
+
+pub const STORE: u8 = 0;
+pub const RUN: u8 = 1;
+pub const REPEAT: u8 = 2;
+pub const LZ4: u8 = 3;
+const ZSTD: u8 = 4;
+const COLUMNS: u8 = 5;
+const DELTA: u8 = 6;
+const NUMBERS: u8 = 7;
+
+// Sample repeated pairs before attempting dictionary compression. The
+// decision only changes the encoding, never which bytes are preserved.
+fn likely_random(raw: &[u8]) -> bool {
+    if raw.len() < 4096 {
+        return false;
+    }
+    let mut bits = [0_u64; 256];
+    let mut hits = 0;
+    for start in [0, raw.len() / 3, raw.len() * 2 / 3] {
+        for pair in raw[start..start + 512].as_chunks::<2>().0 {
+            let value = u16::from_le_bytes([pair[0], pair[1]]) as usize;
+            let entry = &mut bits[(value >> 6) & 255];
+            let mask = 1_u64 << (value & 63);
+            hits += usize::from(*entry & mask != 0);
+            *entry |= mask;
+        }
+    }
+    hits < 55
+}
+
+// Line-oriented transform. A length sequence keeps the original order.
+// Equal-width rows are grouped and transposed, so dates, field names and
+// numeric columns are adjacent. No assumptions about text encoding.
+fn columns(raw: &[u8]) -> Option<Vec<u8>> {
+    if raw.len() < 1024 || !raw[..512].contains(&b'\n') {
+        return None;
+    }
+    let mut counts = [0_usize; 256];
+    let mut widths = Vec::with_capacity(raw.len() / 32);
+    for line in raw.split_inclusive(|&b| b == b'\n') {
+        let len = u8::try_from(line.len()).ok()?;
+        widths.push(len);
+        counts[len as usize] += 1;
+    }
+    if widths.len() > raw.len() / 8 || counts.iter().max().copied()? < 32 {
+        return None;
+    }
+    let mut positions = starts(&counts);
+    let mut result = Vec::with_capacity(4 + widths.len() + raw.len());
+    result.extend((widths.len() as u32).to_le_bytes());
+    result.extend_from_slice(&widths);
+    let base = result.len();
+    result.resize(base + raw.len(), 0);
+    let mut src = raw;
+    for width in widths {
+        let w = width as usize;
+        let pos = &mut positions[w];
+        for (i, &value) in src[..w].iter().enumerate() {
+            result[base + *pos + i * counts[w]] = value;
+        }
+        *pos += 1;
+        src = &src[w..];
+    }
+    Some(result)
+}
+
+fn starts(counts: &[usize; 256]) -> [usize; 256] {
+    let mut next = 0;
+    std::array::from_fn(|w| {
+        let start = next;
+        next += w * counts[w];
+        start
+    })
+}
+
+fn rows(input: &[u8], n: usize) -> Result<Vec<u8>> {
+    ensure!(input.len() >= 4, "Missing column header");
+    let count = u32::from_le_bytes(input[..4].try_into()?) as usize;
+    ensure!(
+        count <= n && input.len() == 4 + count + n,
+        "Invalid column count"
+    );
+    let (widths, data) = input[4..].split_at(count);
+    let mut counts = [0_usize; 256];
+    let mut total = 0;
+    for &w in widths {
+        ensure!(w != 0, "Invalid row width");
+        counts[w as usize] += 1;
+        total += w as usize;
+    }
+    ensure!(total == n, "Invalid column layout");
+    let mut positions = starts(&counts);
+    let mut result = Vec::with_capacity(n);
+    for &width in widths {
+        let w = width as usize;
+        let pos = &mut positions[w];
+        for i in 0..w {
+            result.push(data[*pos + i * counts[w]]);
+        }
+        *pos += 1;
+    }
+    Ok(result)
+}
+
+pub fn encode(raw: &[u8], level: Level) -> Result<(u8, Vec<u8>)> {
+    if raw.iter().all(|&b| b == raw[0]) {
+        return Ok((RUN, vec![raw[0]]));
+    }
+    if raw.len() < 16 || (level != Level::Best && likely_random(raw)) {
+        return Ok((STORE, raw.to_vec()));
+    }
+    let mut best = (STORE, Vec::new());
+    let mut offer = |kind, data: Vec<u8>| {
+        if data.len() < raw.len() && (best.0 == STORE || data.len() < best.1.len()) {
+            best = (kind, data);
+        }
+    };
+    if level == Level::Fast {
+        offer(LZ4, lz4_flex::block::compress(raw));
+    } else {
+        let effort = if level == Level::Best { 10 } else { 1 };
+        let numbers = numbers::encode(raw);
+        if let Some(data) = &numbers {
+            offer(NUMBERS, zstd::bulk::compress(data, effort)?);
+        }
+        let packed = if numbers.is_none() || level == Level::Best {
+            columns(raw)
+        } else {
+            None
+        };
+        if let Some(data) = &packed {
+            offer(COLUMNS, zstd::bulk::compress(data, effort)?);
+        }
+        if (packed.is_none() && numbers.is_none()) || level == Level::Best {
+            offer(ZSTD, zstd::bulk::compress(raw, effort)?);
+        }
+        if level == Level::Best {
+            let delta: Vec<_> = raw
+                .iter()
+                .enumerate()
+                .map(|(i, &b)| {
+                    if i == 0 {
+                        b
+                    } else {
+                        b.wrapping_sub(raw[i - 1])
+                    }
+                })
+                .collect();
+            offer(DELTA, zstd::bulk::compress(&delta, effort)?);
+            offer(LZ4, lz4_flex::block::compress(raw));
+        }
+    }
+    if best.0 == STORE {
+        best.1 = raw.to_vec();
+    }
+    Ok(best)
+}
+
+pub fn decode(kind: u8, data: &[u8], n: usize) -> Result<Vec<u8>> {
+    let decoded = match kind {
+        STORE if data.len() == n => data.to_vec(),
+        RUN if data.len() == 1 => vec![data[0]; n],
+        LZ4 if data.len() < n => lz4_flex::block::decompress(data, n)?,
+        ZSTD | DELTA | COLUMNS | NUMBERS => {
+            let limit = match kind {
+                NUMBERS => n * 3 + 8,
+                COLUMNS => n * 2 + 4,
+                _ => n,
+            };
+            let mut decoder = zstd::bulk::Decompressor::new()?;
+            decoder.window_log_max(18)?;
+            let mut result = decoder.decompress(data, limit)?;
+            if kind == COLUMNS {
+                return rows(&result, n);
+            }
+            if kind == NUMBERS {
+                return numbers::decode(&result, n);
+            }
+            if kind == DELTA {
+                for i in 1..result.len() {
+                    result[i] = result[i].wrapping_add(result[i - 1]);
+                }
+            }
+            result
+        }
+        _ => bail!("Invalid BETLOG block"),
+    };
+    ensure!(decoded.len() == n, "Incorrect BETLOG block length");
+    Ok(decoded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn variable_rows_keep_order_and_binary_bytes() {
+        let records = b"\x80item=1234\none\n\xfffield=another\n".repeat(100);
+        let mut packed = columns(&records).unwrap();
+        assert_eq!(rows(&packed, records.len()).unwrap(), records);
+        packed[4] = 0;
+        assert!(rows(&packed, records.len()).is_err());
+    }
+}

@@ -1,3 +1,4 @@
+mod betlog;
 mod cabinet;
 mod containers;
 mod files;
@@ -25,6 +26,9 @@ use std::{
 use zeroize::Zeroizing;
 
 pub const MIB: usize = 1024 * 1024;
+pub fn betlog_batch_mib() -> usize {
+    (lz4::BLOCK << betlog::batch_log()) / MIB
+}
 const BUFFER: usize = 256 * 1024;
 const MAX_ENTRIES: usize = 1_000_000;
 
@@ -172,11 +176,13 @@ impl Job {
         };
         ensure!(
             self.secret().is_none() || format.supports_password(),
-            "Password protection is available for ZIP, 7z and RAR only"
+            "Password protection is available for ZIP, 7z, RAR and BETLOG"
         );
         ensure!(
-            self.device != Device::Cuda || (create && format.lz4()),
-            "CUDA is available for .lz4 and .tar.lz4 creation only"
+            self.device != Device::Cuda
+                || (create && format.lz4())
+                || (format == Format::Betlog && self.action != Action::List),
+            "CUDA is available for BETLOG jobs and LZ4 compression"
         );
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(self.workers)
@@ -238,6 +244,7 @@ impl Job {
             Format::Seven => containers::seven_create(self, &sources, &mut out)?,
             Format::Rar => rar::create(self, &sources, &mut out)?,
             Format::Cab => cabinet::create(self, &sources, &mut out)?,
+            Format::Betlog => betlog::create(self, &sources, &mut out)?,
             _ => streams::create(self, format, &sources, &mut out)?,
         }
         out.flush()?;
@@ -268,6 +275,7 @@ impl Job {
             Format::Seven => containers::seven_read(input, contents),
             Format::Rar => rar::read(input, contents),
             Format::Cab => cabinet::read(input, contents),
+            Format::Betlog => betlog::read(input, contents),
             _ => streams::read(input, format, contents),
         })?;
         self.progress.check()?;
