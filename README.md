@@ -1,6 +1,6 @@
-# UltraZip 0.2.0
+# UltraZip 0.2.1
 
-UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip.
+UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip. See the [performance comparison with 7-Zip and WinRAR](BENCHMARKS.md) for measured speed and archive sizes.
 
 ## Desktop
 
@@ -83,3 +83,5 @@ cargo fmt --all -- --check
 ~~~
 
 The default build creates **target/release/ultrazip-desktop.exe** and **target/release/ultrazip.exe**. The no-default-features build creates the CPU-only CLI.
+
+For independent compatibility checks, install Python 3.10+, WinRAR and 7-Zip, then run **python tools/interoperability.py**. It also checks Windows MakeCab, the LZ4 and Zstandard commands, Python Brotli and CUDA when available. The reference tools receive a public test password only.

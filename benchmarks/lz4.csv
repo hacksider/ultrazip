@@ -1,0 +1,5 @@
+version,device,workers,source_bytes,archive_bytes,median_seconds,MiB_per_s
+1.0.1,cpu,auto,1074290688,471655045,0.5249,1951.9
+1.0.0,cpu,auto,1074290688,471655045,1.0242,1000.3
+1.0.1,cuda,auto,1074290688,493141914,0.9457,1083.3
+1.0.0,cuda,auto,1074290688,493141914,1.4595,702.0

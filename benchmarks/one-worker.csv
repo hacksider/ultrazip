@@ -1,0 +1,11 @@
+layout,profile,tool,workers,format,operation,archive_source,median_seconds,MiB_per_s,archive_bytes,runs_seconds
+many,balanced,UltraZip,1,rar,create,UltraZip,1.1445,55.9,21472100,2.189499|1.044944|1.144525
+many,balanced,UltraZip,1,rar,extract,UltraZip,1.3799,46.4,21472100,1.379921|1.439178|1.304510
+many,balanced,UltraZip,1,zip,create,UltraZip,0.5762,111.1,22716360,0.570504|0.576223|0.620986
+many,balanced,UltraZip,1,zip,extract,UltraZip,1.4269,44.9,22716360,1.465034|1.426935|1.376260
+many,balanced,UltraZip,1,7z,create,UltraZip,5.3039,12.1,19917800,5.482396|5.303909|5.211904
+many,balanced,UltraZip,1,7z,extract,UltraZip,1.5692,40.8,19917800,1.476119|1.710146|1.569208
+many,balanced,UltraZip,1,tar.zst,create,UltraZip,0.1302,491.5,21361200,0.166491|0.125880|0.130211
+many,balanced,UltraZip,1,tar.zst,extract,UltraZip,1.2833,49.9,21361200,1.283282|1.137191|1.450100
+many,balanced,UltraZip,1,tar.lz4,create,UltraZip,0.1226,521.9,29490172,0.122626|0.124368|0.113741
+many,balanced,UltraZip,1,tar.lz4,extract,UltraZip,1.2588,50.8,29490172,1.258796|1.232999|1.332644
