@@ -47,6 +47,9 @@ Source: "{#BundleDir}\ultrazip-desktop.exe"; DestDir: "{app}"; Flags: ignorevers
 Source: "{#BundleDir}\ultrazip.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; A versioned DLL lets setup upgrade while an Explorer window still has the old one loaded.
 Source: "{#BundleDir}\UltraZip-{#AppVersion}-explorer.dll"; DestDir: "{app}"; Flags: replacesameversion
+#ifdef MenuIdentity
+Source: "{#BundleDir}\UltraZip-{#AppVersion}-menu.msix"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 Source: "{#BundleDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\BETLOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\BENCHMARKS.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -98,6 +101,8 @@ function TestInstall: Boolean;
 begin
   Result := ExpandConstant('{param:ULTRAZIPTEST|0}') = '1';
 end;
+
+#include "Identity.iss"
 
 function ProductId(Param: String): String;
 begin
@@ -167,6 +172,7 @@ var
   Key, Command: String;
 begin
   if Step = usUninstall then begin
+    RemoveMenuIdentity;
     Key := 'Software\Classes\' + ArchiveExtension('');
     if RegQueryStringValue(HKCU, 'Software\Classes\' + ArchiveClass('') + '\shell\open\command', '', Command)
       and (CompareText(Command, ExpandConstant('"{app}\ultrazip-desktop.exe" "%1"')) = 0) then begin

@@ -1,4 +1,4 @@
-# UltraZip 0.8.2
+# UltraZip 0.8.3
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -32,7 +32,7 @@ Recipients need UltraZip to open BETLOG. Choose **ZIP** for sharing across apps.
 
 ## Desktop
 
-Run the Windows **-setup.exe** to install UltraZip for your account. It adds a Start menu entry and offers a desktop shortcut. You can remove it from Installed apps. For a portable copy, extract the ZIP and open **ultrazip-desktop.exe**. Both packages are unsigned and leave PATH unchanged.
+Run the Windows **-setup.exe** to install UltraZip for your account. It adds a Start menu entry and offers a desktop shortcut. You can remove it from Installed apps. For a portable copy, extract the ZIP and open **ultrazip-desktop.exe**. The standard packages are unsigned and leave PATH unchanged.
 
 The installer registers the [infinity droplet](assets/ultrazip.png) as the [Windows Explorer file icon](https://learn.microsoft.com/en-us/windows/win32/shell/how-to-assign-a-custom-icon-to-a-file-type) for **.betlog** and adds UltraZip to **Open with**. If the extension has no handler, double-clicking opens the archive in UltraZip. An existing app choice or custom icon takes precedence. To switch an existing association, select UltraZip as the default from **Open with**. Uninstall removes UltraZip’s registration and preserves later changes. The portable build makes no file associations. Both bundles include **assets/ultrazip.ico**.
 
@@ -51,7 +51,7 @@ Dropping one recognized archive into an empty window opens it. To put an existin
 
 ### Right-click in File Explorer
 
-Leave **Add UltraZip to the File Explorer right-click menu** checked in Setup. Right-click a file, folder or selection and open **UltraZip**. On Windows 11, use **Show more options** or press **Shift+F10** to see the [classic menu](https://blogs.windows.com/blog/2021/07/19/extending-the-context-menu-and-share-dialog-in-windows-11/). The portable build leaves Explorer unchanged.
+Leave **Add UltraZip to the File Explorer right-click menu** checked in Setup. Right-click a file, folder or selection and open **UltraZip**. On Windows 11 the unsigned installer adds commands under **Show more options** or **Shift+F10**. A [signed build with package identity](#windows-packages) can also put UltraZip on the [first Windows 11 menu](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer). The portable build leaves Explorer unchanged.
 
 | Menu command | What happens |
 | --- | --- |
@@ -181,6 +181,10 @@ For independent compatibility checks, install Python 3.10+, WinRAR and 7-Zip, th
 ### Windows packages
 
 Use **python tools/package.py** for the portable ZIP and sample BETLOG guide. The script extracts and checks every file in the guide. With Inno Setup 6 installed, **python tools/package.py --installer** also builds the Windows installer and verifies installation, file hashes, the installed CLI and removal in temporary directories. It checks Windows Shell icon and open-command registration using disposable extensions, including existing and reassigned defaults. The tests activate the installed Explorer DLL, switch the menu off and on during upgrades and verify cleanup using isolated registry keys. Results in **dist/** include a SHA-256 checksum file. The package names and Windows resources follow the Cargo version.
+
+For a Windows 11 first-level menu, use the Windows SDK and an existing trusted code-signing certificate in the current user’s Personal store. Run **python tools/package.py --installer --sign-certificate THUMBPRINT** with that certificate’s 40-digit thumbprint. The script signs and verifies the app, CLI, Explorer DLL, [identity package](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/grant-identity-to-nonpackaged-apps) and setup EXE. Setup registers the identity only when the Explorer task is selected on Windows 11. If registration fails, **Show more options** still works. Disabling the menu or uninstalling removes the identity registered for that installation.
+
+The default GitHub build is unsigned. **python tools/package.py --installer --check-menu** also compiles the optional menu installer in a temporary folder, checks the package manifest against the desktop app and runs the SDK’s package checks. It does not sign or install that identity. Actual first-level registration requires a certificate trusted by the target PC.
 
 Start a new app at **0.1.0**. Give each commit its own version. Run **python tools/version.py feature** or **python tools/version.py patch**, then **python tools/version.py check --against HEAD** before committing. The feature digit rolls from 9 to 0 and increments the major number. Feature releases reset the patch number.
 

@@ -72,7 +72,7 @@ def notices(packages, output):
                 print(path.read_text(encoding="utf-8", errors="replace"), file=dest)
 
 
-def build_installer(folder, version, icon):
+def build_installer(folder, version, icon, menu_id=None):
     candidates = [shutil.which("ISCC.exe")]
     for root in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
         directory = Path(os.environ.get(root, ""))
@@ -82,7 +82,9 @@ def build_installer(folder, version, icon):
     iscc = next((p for p in candidates if p and Path(p).is_file()), None)
     if not iscc:
         raise SystemExit("Install Inno Setup 6 or add ISCC.exe to PATH.")
-    subprocess.run([iscc, "/Qp", f"/DAppVersion={version}", f"/DBundleDir={folder}",
+    defines = [f"/DMenuIdentity={menu_id}"] if menu_id else []
+    subprocess.run([iscc, "/Qp", f"/O{folder.parent}", *defines,
+                    f"/DAppVersion={version}", f"/DBundleDir={folder}",
                     f"/DAppIcon={icon}", ROOT / "installer/UltraZip.iss"], check=True)
     return folder.parent / f"{folder.name}-setup.exe"
 
@@ -138,7 +140,14 @@ def smoke_test(setup, files, folder, version):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--installer", action="store_true", help="Also build and verify the Windows setup EXE.")
+    signing = parser.add_mutually_exclusive_group()
+    signing.add_argument("--sign-certificate", metavar="THUMBPRINT",
+                         help="Sign the Windows binaries, menu package and installer with a CurrentUser certificate.")
+    signing.add_argument("--check-menu", action="store_true",
+                         help="Also compile the Windows 11 identity and setup template without signing or registering.")
     args = parser.parse_args()
+    if (args.sign_certificate or args.check_menu) and not args.installer:
+        parser.error("Windows 11 menu options require --installer")
     os.chdir(ROOT)
     rust = subprocess.check_output(["rustc", "-vV"], text=True)
     if f"host: {TARGET}" not in rust:
@@ -180,6 +189,11 @@ def main():
         files.append(Path(shutil.copy2(source, results)))
     files.append(folder / "THIRD_PARTY.txt")
     notices(metadata["packages"], files[-1])
+    menu_id = None
+    if args.sign_certificate:
+        from windows_identity import identity
+        package, menu_id = identity(folder, version, args.sign_certificate)
+        files.append(package)
     sums = folder / "SHA256SUMS.txt"
     sums.write_text("".join(f"{digest(p)}  {p.relative_to(folder).as_posix()}\n" for p in files),
                     encoding="utf-8")
@@ -194,7 +208,13 @@ def main():
     subprocess.run([folder / "ultrazip.exe", "test", archive], check=True)
     outputs = [archive, build_guide(folder, version, files)]
     if args.installer:
-        setup = build_installer(folder, version, assets / "ultrazip.ico")
+        if args.check_menu:
+            from windows_identity import verify_template
+            verify_template(folder, version, build_installer)
+        setup = build_installer(folder, version, assets / "ultrazip.ico", menu_id)
+        if args.sign_certificate:
+            from windows_identity import sign
+            sign(setup, args.sign_certificate)
         smoke_test(setup, files, folder, version)
         outputs.append(setup)
     checksums = folder.parent / f"{folder.name}-SHA256SUMS.txt"
