@@ -44,6 +44,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 Source: "{#BundleDir}\ultrazip-desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\ultrazip.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BundleDir}\BETLOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\BENCHMARKS.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\THIRD_PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\SHA256SUMS.txt"; DestDir: "{app}"; Flags: ignoreversion

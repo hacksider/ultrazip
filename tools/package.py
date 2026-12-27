@@ -101,7 +101,7 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     files = []
     for source in (binaries / "ultrazip-desktop.exe", binaries / "ultrazip.exe",
-                   ROOT / "README.md", ROOT / "BENCHMARKS.md"):
+                   ROOT / "README.md", ROOT / "BETLOG.md", ROOT / "BENCHMARKS.md"):
         files.append(Path(shutil.copy2(source, folder)))
     results = folder / "benchmarks"
     results.mkdir(exist_ok=True)

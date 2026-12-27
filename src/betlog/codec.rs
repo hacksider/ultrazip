@@ -14,16 +14,19 @@ const NUMBERS: u8 = 7;
 // Avoid allocating and initializing a new Zstandard context for each
 // independent 64 KiB block. Rayon's workers live for a single archive job.
 thread_local! {
-    static ENCODER: RefCell<Option<(i32, zstd::bulk::Compressor<'static>)>> = const { RefCell::new(None) };
+    static ENCODERS: RefCell<Vec<(i32, zstd::bulk::Compressor<'static>)>> = const { RefCell::new(Vec::new()) };
     static DECODER: RefCell<Option<zstd::bulk::Decompressor<'static>>> = const { RefCell::new(None) };
 }
 
 fn zstd_encode(bytes: &[u8], level: i32) -> io::Result<Vec<u8>> {
-    ENCODER.with_borrow_mut(|slot| {
-        if slot.as_ref().is_none_or(|(effort, _)| *effort != level) {
-            *slot = Some((level, zstd::bulk::Compressor::new(level)?));
+    ENCODERS.with_borrow_mut(|slots| {
+        if let Some((_, encoder)) = slots.iter_mut().find(|(effort, _)| *effort == level) {
+            return encoder.compress(bytes);
         }
-        slot.as_mut().unwrap().1.compress(bytes)
+        let mut encoder = zstd::bulk::Compressor::new(level)?;
+        let data = encoder.compress(bytes)?;
+        slots.push((level, encoder));
+        Ok(data)
     })
 }
 
@@ -155,21 +158,41 @@ pub fn encode(raw: &[u8], level: Level) -> Result<(u8, Vec<u8>)> {
     if level == Level::Fast {
         offer(LZ4, lz4_flex::block::compress(raw));
     } else {
-        let effort = if level == Level::Best { 10 } else { 1 };
-        let numbers = numbers::encode(raw);
-        if let Some(data) = &numbers {
-            offer(NUMBERS, zstd_encode(data, effort)?);
-        }
-        let packed = if numbers.is_none() || level == Level::Best {
-            columns(raw)
+        // Spend extra search work on the original data. The alternative
+        // encodings already cluster similar values before compression.
+        let (original, transformed) = if level == Level::Best {
+            (14, 10)
         } else {
-            None
+            (2, 1)
         };
-        if let Some(data) = &packed {
-            offer(COLUMNS, zstd_encode(data, effort)?);
+        // Sparse numbers in prose rarely predict well. Keep the common
+        // logging case cheap and give the original byte stream a chance
+        // whenever a transform did not already achieve at least 8:1.
+        let numeric = level == Level::Best
+            || raw
+                .iter()
+                .take(512)
+                .filter(|b| b.is_ascii_digit())
+                .take(24)
+                .count()
+                == 24;
+        let mut compact = false;
+        let mut fields = false;
+        if numeric && let Some(data) = numbers::encode(raw) {
+            let encoded = zstd_encode(&data, transformed)?;
+            compact = encoded.len() * 8 <= raw.len();
+            fields = true;
+            offer(NUMBERS, encoded);
         }
-        if (packed.is_none() && numbers.is_none()) || level == Level::Best {
-            offer(ZSTD, zstd_encode(raw, effort)?);
+        if (!fields || level == Level::Best)
+            && let Some(data) = columns(raw)
+        {
+            let encoded = zstd_encode(&data, transformed)?;
+            compact = encoded.len() * 8 <= raw.len();
+            offer(COLUMNS, encoded);
+        }
+        if !compact || level == Level::Best {
+            offer(ZSTD, zstd_encode(raw, original)?);
         }
         if level == Level::Best {
             let delta: Vec<_> = raw
@@ -183,7 +206,7 @@ pub fn encode(raw: &[u8], level: Level) -> Result<(u8, Vec<u8>)> {
                     }
                 })
                 .collect();
-            offer(DELTA, zstd_encode(&delta, effort)?);
+            offer(DELTA, zstd_encode(&delta, transformed)?);
             offer(LZ4, lz4_flex::block::compress(raw));
         }
     }
@@ -227,6 +250,32 @@ pub fn decode(kind: u8, data: &[u8], n: usize) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn balanced_can_decline_an_unhelpful_column_transform() {
+        // Equal-width rows made of repeated words. A dictionary can copy
+        // entire words when the original byte order is preserved.
+        let mut raw = Vec::new();
+        let mut seed = 17_u32;
+        for _ in 0..500 {
+            for _ in 0..12 {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let word = (seed >> 24) as u8;
+                for i in 0..8 {
+                    raw.push(b'a' + word.rotate_left(i) % 26);
+                }
+                raw.push(b' ');
+            }
+            raw.push(b'\n');
+        }
+        let original = zstd_encode(&raw, 2).unwrap();
+        let packed = zstd_encode(&columns(&raw).unwrap(), 1).unwrap();
+        assert!(packed.len() > original.len() && packed.len() * 8 > raw.len());
+        let (kind, bytes) = encode(&raw, Level::Balanced).unwrap();
+        assert_eq!(kind, ZSTD);
+        assert_eq!(bytes.len(), original.len());
+        assert!(decode(kind, &bytes, raw.len()).unwrap() == raw);
+    }
+
     #[test]
     fn variable_rows_keep_order_and_binary_bytes() {
         let records = b"\x80item=1234\none\n\xfffield=another\n".repeat(100);

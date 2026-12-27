@@ -1,4 +1,4 @@
-# UltraZip 0.5.1
+# UltraZip 0.5.2
 
 UltraZip is a native Rust desktop app and command-line tool for Windows x64. Both use the same engine. You can create, browse, test, and extract archives without installing WinRAR or 7-Zip. See the [performance comparison with 7-Zip and WinRAR](BENCHMARKS.md) for measured speed and archive sizes.
 
@@ -55,9 +55,9 @@ Run these examples from PowerShell in the portable folder. Substitute your paths
 
 ## BETLOG
 
-Choose **.betlog** when you control both ends of a backup. Only UltraZip currently reads this format. Keep a working copy of the app and test your backups. Use ZIP or another standard format for sharing with other tools.
+Choose **.betlog** when you control both ends of a backup. Only UltraZip currently reads this format. Keep a working copy of the app and test your backups. Use ZIP or another standard format for sharing with other tools. The [BETLOG v1 format guide](BETLOG.md) documents every field, encoding and integrity check.
 
-- **Fast** uses LZ4 for speed. **Balanced** combines Zstandard with reversible transforms for numeric fields and repeated columns. **Best** tries additional encodings and keeps the smallest candidate for each block. Files share blocks so small files can compress together. Raw storage avoids expanding incompressible payloads, though headers and checksums still take space.
+- **Fast** uses LZ4 for speed. **Balanced** combines Zstandard with reversible transforms for numeric fields and repeated columns. When a transform achieves less than 8:1 compression, Balanced also tries the original byte order and keeps the smaller result. **Best** spends more time searching for matches and compares additional encodings, including byte deltas. Files share blocks so small files can compress together. Raw storage avoids expanding incompressible payloads, though headers and checksums still take space.
 - The engine divides data into 64 KiB blocks, detects repeated blocks by byte comparison, and compresses and verifies blocks in parallel. Creation uses 4 to 32 MiB of input per batch based on available Windows RAM. Up to two batches overlap reading, processing and writing. Temporary buffers, workers, metadata and key derivation require additional memory. Extraction reads the original window size and writes independent files concurrently. Selected extraction still verifies all blocks.
 - **--device cpu** works on every supported PC. **--device cuda** shares compression and decompression between the CPU and an NVIDIA GPU for eligible LZ4 blocks. Files can move between CPU and CUDA machines. Transfers and driver startup can outweigh any gain. Device choice can change compressed size.
 - **Auto** considers CUDA for Fast creation and LZ4-heavy decoding with at most four workers and at least 1 GiB of data. It times the first CPU batch. On a sufficiently slow job it tries a hybrid batch, then continues with CUDA only if the measured speedup can cover startup. Balanced and Best creation use the CPU in Auto mode to preserve their encodings.
