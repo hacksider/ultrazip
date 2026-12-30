@@ -23,6 +23,15 @@ const ENCRYPTED: u8 = 1;
 pub(crate) const PROTECTED: u8 = ENCRYPTED | 2;
 const MANIFEST_LIMIT: usize = 128 * MIB;
 
+#[derive(Debug)]
+pub(super) struct PasswordError(&'static str);
+
+impl std::fmt::Display for PasswordError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
 pub(crate) fn signature(bytes: &[u8]) -> bool {
     bytes == MAGIC || bytes == SOLID_MAGIC
 }

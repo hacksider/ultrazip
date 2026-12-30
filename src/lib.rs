@@ -89,6 +89,29 @@ pub enum Action {
     Extract,
 }
 
+/// Inspect the reader's error even when it has additional archive or path
+/// context. A filename or a generic integrity diagnostic can mention passwords.
+pub fn is_password_error(error: &anyhow::Error) -> bool {
+    use sevenz_rust2::Error as SevenError;
+    use zip::result::ZipError;
+    error.is::<betlog::PasswordError>()
+        || matches!(
+            error.downcast_ref::<SevenError>(),
+            Some(SevenError::PasswordRequired | SevenError::MaybeBadPassword(_))
+        )
+        || matches!(
+            error.downcast_ref::<ZipError>(),
+            Some(
+                ZipError::InvalidPassword
+                    | ZipError::UnsupportedArchive(ZipError::PASSWORD_REQUIRED)
+            )
+        )
+        || matches!(
+            error.downcast_ref::<rars::Error>().map(rars::Error::kind),
+            Some(rars::ErrorKind::PasswordRequired | rars::ErrorKind::BadPassword)
+        )
+}
+
 #[derive(Default)]
 pub struct Progress {
     done: AtomicU64,

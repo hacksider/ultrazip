@@ -44,9 +44,15 @@ impl App {
             }
         } else if paths.len() == 1 && paths[0].is_file() {
             self.load(ctx, paths[0].clone());
-            // Never retry an unlock automatically. With encrypted names the list
-            // fails or prompts immediately. With visible names inspect the entries.
-            self.extract_when_listed = command == Command::ExtractTo && self.running.is_some();
+            if command == Command::ExtractTo {
+                // Authenticator archives prompt immediately, other readers
+                // discover encryption while listing the archive.
+                if let Some(prompt) = &mut self.unlock {
+                    prompt.action = Action::Extract;
+                } else {
+                    self.extract_when_listed = self.running.is_some();
+                }
+            }
         } else {
             self.fail("Select one archive to extract.");
         }
@@ -56,6 +62,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::{Event, Id, Key, Modifiers, RawInput};
     use std::{
         fs,
         path::Path,
@@ -71,16 +78,50 @@ mod tests {
             .chain(paths.iter().map(|p| p.as_os_str().to_owned()));
         let mut app = App::default();
         app.launch(&ctx, args);
+        finish(&ctx, &mut app);
+        app
+    }
+
+    fn finish(ctx: &Context, app: &mut App) {
         let deadline = Instant::now() + Duration::from_secs(30);
         while app.running.is_some() {
             assert!(
                 Instant::now() < deadline,
                 "Desktop command did not complete"
             );
-            app.poll(&ctx);
+            app.poll(ctx);
             std::thread::yield_now();
         }
-        app
+    }
+
+    fn answer(ctx: &Context, app: &mut App, text: &str, key: Key) {
+        for events in [
+            vec![],
+            vec![Event::Text(text.into())],
+            vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+            vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+        ] {
+            let _ = ctx.run(
+                RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.password_dialog(ctx),
+            );
+        }
+        finish(ctx, app);
     }
 
     #[test]
@@ -145,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn quick_extract_pauses_for_encryption_with_visible_or_hidden_names() {
+    fn quick_extract_prompts_then_resumes_with_visible_or_hidden_names() {
         let temp = tempfile::tempdir().unwrap();
         let file = temp.path().join("notes");
         fs::write(&file, "data").unwrap();
@@ -154,10 +195,119 @@ mod tests {
             let mut create = Job::new(Action::Create, vec![file.clone()], Some(archive.clone()));
             create.password.push_str("temporary test password");
             create.run().unwrap();
-            let app = launch(Some(Command::ExtractTo), &[&archive]);
+            let ctx = Context::default();
+            crate::ui::setup(&ctx);
+            let mut app = App::default();
+            app.launch(
+                &ctx,
+                [
+                    OsString::from(Command::ExtractTo.argument()),
+                    archive.into_os_string(),
+                ]
+                .into_iter(),
+            );
+            finish(&ctx, &mut app);
             assert!(app.extracting && app.completed.is_none() && !app.extract_when_listed);
-            assert!(app.error || app.contents.iter().any(|e| e.encrypted));
+            assert_eq!(
+                app.unlock.as_ref().map(|p| p.action),
+                Some(Action::Extract),
+                "{filename}: {}",
+                app.status
+            );
             assert!(!Path::new(&app.destination).exists());
+            answer(&ctx, &mut app, "temporary test password", Key::Enter);
+            assert!(
+                app.unlock.is_none() && !app.error,
+                "{filename}: {}",
+                app.status
+            );
+            assert_eq!(
+                fs::read(app.completed.unwrap().join("notes")).unwrap(),
+                b"data"
+            );
+            assert!(app.password.is_empty());
         }
+    }
+
+    #[test]
+    fn locked_7z_prompts_on_open_and_allows_cancel_and_retry() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("sample.txt");
+        fs::write(&file, "data").unwrap();
+        let archive = temp.path().join("001-035.7z");
+        let mut create = Job::new(Action::Create, vec![file], Some(archive.clone()));
+        create.password.push_str("test pass");
+        create.run().unwrap();
+
+        let ctx = Context::default();
+        crate::ui::setup(&ctx);
+        let mut app = App::default();
+        app.load(&ctx, archive);
+        finish(&ctx, &mut app);
+        assert!(app.locked_names && !app.error && !app.loaded);
+        assert_eq!(app.unlock.as_ref().unwrap().action, Action::List);
+        for _ in 0..2 {
+            let _ = ctx.run(RawInput::default(), |ctx| app.password_dialog(ctx));
+        }
+        assert!(ctx.memory(|m| m.has_focus(Id::new("unlock-password"))));
+        answer(&ctx, &mut app, "cancelled", Key::Escape);
+        assert!(app.unlock.is_none() && app.password.is_empty());
+        assert!(!Path::new(&app.destination).exists());
+        app.start(&ctx, Action::List);
+        answer(&ctx, &mut app, "", Key::Enter);
+        assert!(app.unlock.is_some() && !app.loaded);
+        answer(&ctx, &mut app, "wrong", Key::Enter);
+        assert!(
+            app.password.is_empty() && app.unlock.is_some(),
+            "{}",
+            app.status
+        );
+        answer(&ctx, &mut app, "test pass", Key::Enter);
+        assert!(app.loaded && app.unlock.is_none() && app.completed.is_none());
+        assert_eq!(app.contents[0].name, "sample.txt");
+        app.start(&ctx, Action::Extract);
+        finish(&ctx, &mut app);
+        assert_eq!(
+            fs::read(app.completed.unwrap().join("sample.txt")).unwrap(),
+            b"data"
+        );
+    }
+
+    #[test]
+    fn visible_zip_names_only_prompt_for_test_or_extraction() {
+        let temp = tempfile::tempdir().unwrap();
+        let files = ["a.txt", "b.txt"].map(|name| temp.path().join(name));
+        for file in &files {
+            fs::write(file, "data").unwrap();
+        }
+        let archive = temp.path().join("archive.zip");
+        let mut create = Job::new(Action::Create, files.into(), Some(archive.clone()));
+        create.password.push_str("test pass");
+        create.run().unwrap();
+        let ctx = Context::default();
+        crate::ui::setup(&ctx);
+        let mut app = launch(None, &[&archive]);
+        assert!(app.loaded && app.unlock.is_none());
+        app.start(&ctx, Action::Test);
+        assert_eq!(app.unlock.as_ref().unwrap().action, Action::Test);
+        answer(&ctx, &mut app, "", Key::Escape);
+        let output = temp.path().join("custom");
+        app.destination = output.display().to_string();
+        app.selected.insert("b.txt".into());
+        app.start(&ctx, Action::Extract);
+        answer(&ctx, &mut app, "wrong", Key::Enter);
+        assert!(app.unlock.is_some() && !output.exists());
+        answer(&ctx, &mut app, "test pass", Key::Enter);
+        assert!(!output.join("a.txt").exists());
+        assert_eq!(fs::read(output.join("b.txt")).unwrap(), b"data");
+    }
+
+    #[test]
+    fn damaged_7z_does_not_request_credentials() {
+        let temp = tempfile::tempdir().unwrap();
+        let archive = temp.path().join("PasswordRequired.7z");
+        fs::write(&archive, b"7z\xBC\xAF\x27\x1C").unwrap();
+        let app = launch(None, &[&archive]);
+        assert!(app.error && app.unlock.is_none());
     }
 }

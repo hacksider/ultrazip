@@ -4,6 +4,7 @@ mod authenticator;
 #[path = "../icon.rs"]
 mod icon;
 mod launcher;
+mod password;
 mod theme;
 mod ui;
 mod workspace;
@@ -51,7 +52,7 @@ struct Running {
     action: Action,
     start: Instant,
     progress: Arc<Progress>,
-    result: Receiver<Result<Report, String>>,
+    result: Receiver<anyhow::Result<Report>>,
 }
 
 #[derive(Default)]
@@ -72,6 +73,8 @@ struct App {
     format: Option<Format>,
     destination: String,
     password: Zeroizing<String>,
+    unlock: Option<password::Prompt>,
+    locked_names: bool,
     confirmation: Option<Zeroizing<String>>,
     auth: authenticator::Settings,
     mismatch: bool,
@@ -216,6 +219,7 @@ impl App {
 
     fn load(&mut self, ctx: &Context, path: PathBuf) {
         self.extract_when_listed = false;
+        self.unlock = None;
         self.switch(true);
         self.password.zeroize();
         self.visible = false;
@@ -225,6 +229,7 @@ impl App {
         self.search.clear();
         self.destination = ultrazip::extracted_path(&path).display().to_string();
         self.auth.required = ultrazip::auth::required(&path);
+        self.locked_names = self.auth.required.is_some();
         self.opened_solid = ultrazip::is_solid_betlog(&path);
         self.archive = Some(path);
         self.start(ctx, Action::List);
@@ -294,7 +299,7 @@ impl App {
     }
 
     fn start(&mut self, ctx: &Context, action: Action) {
-        if self.running.is_some() {
+        if self.running.is_some() || self.unlock.is_some() {
             return;
         }
         self.reset_status();
@@ -333,7 +338,7 @@ impl App {
         } else {
             self.auth.required.is_some()
         };
-        if protected && self.password.is_empty() {
+        if action == Action::Create && protected && self.password.is_empty() {
             self.fail("Enter the archive password first, then confirm your authenticator code.");
             return;
         }
@@ -363,6 +368,18 @@ impl App {
             if action == Action::Extract {
                 job.include = self.selected.clone();
             }
+            if self.password.is_empty()
+                && (self.locked_names
+                    || protected
+                    || (action != Action::List
+                        && self
+                            .contents
+                            .iter()
+                            .any(|entry| entry.encrypted && job.selected(&entry.name))))
+            {
+                self.ask_password(ctx, action);
+                return;
+            }
         }
         job.password = self.password.clone();
         self.visible = false;
@@ -385,8 +402,7 @@ impl App {
             result: rx,
         });
         std::thread::spawn(move || {
-            let result = job.run().map_err(|e| format!("{e:#}"));
-            let _ = tx.send(result);
+            let _ = tx.send(job.run());
             repaint.request_repaint();
         });
     }
@@ -413,7 +429,7 @@ impl App {
                 ctx.request_repaint_after(Duration::from_millis(60));
                 return;
             }
-            Err(_) => Err("The archive engine stopped unexpectedly.".to_owned()),
+            Err(_) => Err(anyhow::anyhow!("The archive engine stopped unexpectedly.")),
         };
         self.running = None;
         let quick_extract = std::mem::take(&mut self.extract_when_listed);
@@ -427,7 +443,22 @@ impl App {
                     self.selected.clear();
                     self.loaded = false;
                 }
-                self.fail(e);
+                if action != Action::Create
+                    && !self.close_after_cancel
+                    && ultrazip::is_password_error(&e)
+                {
+                    self.locked_names |= action == Action::List;
+                    self.ask_password(
+                        ctx,
+                        if quick_extract {
+                            Action::Extract
+                        } else {
+                            action
+                        },
+                    );
+                } else {
+                    self.fail(format!("{e:#}"));
+                }
             }
             Ok(report) => {
                 let secs = report.elapsed.as_secs_f64();
@@ -463,12 +494,7 @@ impl App {
                     self.password.zeroize();
                 }
                 if quick_extract && action == Action::List && !self.close_after_cancel {
-                    if self.contents.iter().any(|entry| entry.encrypted) {
-                        self.status = "Enter the password and select Extract all.".into();
-                        ctx.memory_mut(|m| m.request_focus(Id::new("password")));
-                    } else {
-                        self.start(ctx, Action::Extract);
-                    }
+                    self.start(ctx, Action::Extract);
                 }
             }
         }
@@ -482,7 +508,7 @@ impl eframe::App for App {
             accent.refresh(ctx);
         }
         self.poll(ctx);
-        if self.running.is_none() && self.confirmation.is_none() && !self.auth.open() {
+        if !self.busy() {
             let paths: Vec<_> = ctx.input(|i| {
                 i.raw
                     .dropped_files
@@ -503,15 +529,22 @@ impl eframe::App for App {
             .show(ctx, |ui| {
                 let full = ui.max_rect();
                 let mut workspace = ui.new_child(UiBuilder::new().max_rect(full));
-                if self.running.is_some() || self.auth.open() || self.confirmation.is_some() {
+                if self.busy() {
                     workspace.disable();
                 }
                 self.workspace(&mut workspace, full);
                 self.footer(ui, full);
             });
         self.confirm_password(ctx);
+        self.password_dialog(ctx);
         self.auth_dialog(ctx);
-        for id in ["password", "confirm-password", "auth-code", "auth-recovery"] {
+        for id in [
+            "password",
+            "unlock-password",
+            "confirm-password",
+            "auth-code",
+            "auth-recovery",
+        ] {
             if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, Id::new(id)) {
                 state.clear_undoer();
             }

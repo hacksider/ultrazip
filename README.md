@@ -1,4 +1,4 @@
-# UltraZip 0.9.2
+# UltraZip 0.9.3
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -46,7 +46,7 @@ UltraZip follows the Windows app mode and accent color. Change either in **Setti
 <a href="docs/extract.png"><img src="docs/extract.png" width="49%" alt="UltraZip Extract in dark mode showing the folders and files in a BETLOG backup"></a>
 
 - **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt ZIP, RAR, 7z or BETLOG.
-- **Extract** — Drop an archive onto the window or press **Ctrl+O**. For encrypted names, enter the password and press Enter. For encrypted contents, enter the password before testing or extracting.
+- **Extract** — Drop an archive onto the window or press **Ctrl+O**. UltraZip asks for the password when it needs to read encrypted names or data. Enter it and press **Enter** to continue opening, testing or extracting. Press **Esc** to cancel. If names are locked, choose **Unlock** to try again.
 - **Choose files** — Click a row or its checkbox to select a file or folder. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the whole archive. Filtering alone never changes the selection.
 - **Test** decodes and checks the archive without creating output files. **Show folder** opens the destination after a successful operation.
 - **Track progress** in the bottom bar, or use **Cancel** to stop a running job. The droplet marks .betlog files in both views. A small lock on the droplet means that entry is encrypted inside the open archive.
@@ -62,7 +62,7 @@ Leave **Add UltraZip to the File Explorer right-click menu** checked in Setup. R
 | **Add to archive…** | Opens Create with your selection and BETLOG ready. Choose the output name, format, preset, Solid mode or password before starting. This also works for putting an existing archive inside another. |
 | **Add to "tests.betlog"**, **.zip**, **.rar** or **.7z** | Immediately compresses your selection beside the originals at Balanced settings without a password. A single folder supplies its name. Multiple files use their parent folder’s name. |
 | **Extract files…** | Opens a single archive to choose entries, supply credentials, test it or edit the destination. |
-| **Extract to "tests\\"** | Extracts the archive to a new sibling folder. Protected archives wait for you to unlock them and select **Extract all**. |
+| **Extract to "tests\\"** | Extracts the archive to a new sibling folder. For protected archives, enter the password when prompted to continue extraction. |
 
 The last two actions appear for one recognized archive. Start a split RAR with the first volume. UltraZip adds a number to an existing destination name to avoid overwriting it. Work runs in the desktop app with progress and cancellation. To disable these commands, run Setup again and clear the menu checkbox, or uninstall UltraZip.
 

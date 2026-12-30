@@ -215,6 +215,7 @@ impl App {
             self.visible = false;
             if self.extracting {
                 self.archive = None;
+                self.locked_names = false;
                 self.auth.required = None;
                 self.opened_solid = false;
                 self.contents.clear();
@@ -440,6 +441,8 @@ impl App {
                 c - vec2(0., 24.),
                 if waiting {
                     "Reading archive…"
+                } else if self.locked_names {
+                    "Password required"
                 } else {
                     "Unable to read contents"
                 },
@@ -450,15 +453,27 @@ impl App {
                 center(
                     ui,
                     c,
-                    "If encrypted, enter the password and try again.",
+                    if self.locked_names {
+                        "Unlock the archive to see its contents."
+                    } else {
+                        "Check the archive and try again."
+                    },
                     FontId::proportional(13.),
                     palette.muted,
                 );
                 if button(
                     ui,
                     Rect::from_center_size(c + vec2(0., 36.), vec2(112., 28.)),
-                    glyph::ARROWS_CLOCKWISE,
-                    "Try again",
+                    if self.locked_names {
+                        glyph::LOCK_KEY
+                    } else {
+                        glyph::ARROWS_CLOCKWISE
+                    },
+                    if self.locked_names {
+                        "Unlock"
+                    } else {
+                        "Try again"
+                    },
                     Tone::Soft,
                 )
                 .clicked()
@@ -804,7 +819,7 @@ impl App {
                 }
             }
         } else {
-            let encrypted = self.contents.iter().any(|entry| entry.encrypted);
+            let encrypted = self.locked_names || self.contents.iter().any(|entry| entry.encrypted);
             self.password_field(ui, ctx, rect(12., y, 312., 28.), encrypted);
             if betlog {
                 label(ui, pos2(340., y + 14.), "Device", bold(13.), palette.text);

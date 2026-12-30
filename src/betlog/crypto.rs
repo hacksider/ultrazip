@@ -26,7 +26,9 @@ impl Records {
             "This BETLOG archive does not use an authenticator"
         );
         let cipher = if prefix[8] & ENCRYPTED != 0 {
-            let password = job.secret().context("Password required to open BETLOG")?;
+            let password = job
+                .secret()
+                .context(PasswordError("Password required to open BETLOG"))?;
             let mut key = Zeroizing::new([0_u8; 32]);
             let params =
                 Params::new(64 * 1024, 3, 4, Some(32)).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -74,7 +76,15 @@ impl Records {
         if let Some(cipher) = &self.cipher {
             cipher
                 .decrypt_in_place(&Self::nonce(id), &self.prefix, data)
-                .map_err(|_| anyhow::anyhow!("Incorrect password or damaged BETLOG record"))?;
+                .map_err(|_| {
+                    let msg = "Incorrect password or damaged BETLOG record";
+                    if id == 0 {
+                        anyhow::Error::msg(PasswordError(msg))
+                    } else {
+                        // The password already opened the directory.
+                        anyhow::Error::msg(msg)
+                    }
+                })?;
         } else if id == 0 {
             let checksum = take_hash(data)?;
             ensure!(
