@@ -11,6 +11,7 @@ mod workspace;
 
 use eframe::egui::{self, *};
 use egui_phosphor::regular as glyph;
+use password::Protection;
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -50,6 +51,7 @@ fn main() -> eframe::Result {
 
 struct Running {
     action: Action,
+    supplied_password: bool,
     start: Instant,
     progress: Arc<Progress>,
     result: Receiver<anyhow::Result<Report>>,
@@ -74,7 +76,7 @@ struct App {
     destination: String,
     password: Zeroizing<String>,
     unlock: Option<password::Prompt>,
-    locked_names: bool,
+    protection: Option<Protection>,
     confirmation: Option<Zeroizing<String>>,
     auth: authenticator::Settings,
     mismatch: bool,
@@ -229,7 +231,7 @@ impl App {
         self.search.clear();
         self.destination = ultrazip::extracted_path(&path).display().to_string();
         self.auth.required = ultrazip::auth::required(&path);
-        self.locked_names = self.auth.required.is_some();
+        self.protection = self.auth.required.map(|_| Protection::Names);
         self.opened_solid = ultrazip::is_solid_betlog(&path);
         self.archive = Some(path);
         self.start(ctx, Action::List);
@@ -368,20 +370,25 @@ impl App {
             if action == Action::Extract {
                 job.include = self.selected.clone();
             }
-            if self.password.is_empty()
-                && (self.locked_names
-                    || protected
-                    || (action != Action::List
-                        && self
-                            .contents
-                            .iter()
-                            .any(|entry| entry.encrypted && job.selected(&entry.name))))
-            {
-                self.ask_password(ctx, action);
+            let needs_password = match &self.protection {
+                Some(Protection::Names) => true,
+                Some(Protection::Contents(_)) if !self.loaded || action == Action::List => true,
+                _ => self
+                    .contents
+                    .iter()
+                    .any(|entry| entry.encrypted && job.selected(&entry.name)),
+            };
+            if self.password.is_empty() && (protected || needs_password) {
+                self.ask_password(ctx, action, false);
                 return;
             }
         }
-        job.password = self.password.clone();
+        job.password = if action == Action::Create {
+            self.password.clone()
+        } else {
+            // A password authorizes one read operation, including its Authenticator step.
+            std::mem::take(&mut self.password)
+        };
         self.visible = false;
         if protected {
             self.challenge(ctx, job);
@@ -390,13 +397,22 @@ impl App {
         }
     }
 
-    fn submit(&mut self, ctx: &Context, job: Job) {
+    fn submit(&mut self, ctx: &Context, mut job: Job) {
         let action = job.action;
+        if action == Action::List
+            && let Some(Protection::Contents(member)) = &self.protection
+        {
+            // A test returns the same directory as a list, but actually reads
+            // the encrypted member. Keep the pending UI action as Open.
+            job.action = Action::Test;
+            job.include.insert(member.clone());
+        }
         let (tx, rx) = mpsc::channel();
         let repaint = ctx.clone();
         let progress = job.progress.clone();
         self.running = Some(Running {
             action,
+            supplied_password: !job.password.is_empty(),
             start: Instant::now(),
             progress,
             result: rx,
@@ -423,6 +439,7 @@ impl App {
             self.close_after_cancel = true;
         }
         let action = running.action;
+        let supplied_password = running.supplied_password;
         let result = match running.result.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => {
@@ -433,6 +450,11 @@ impl App {
         };
         self.running = None;
         let quick_extract = std::mem::take(&mut self.extract_when_listed);
+        let requested = if quick_extract {
+            Action::Extract
+        } else {
+            action
+        };
         if self.close_after_cancel {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
@@ -447,20 +469,33 @@ impl App {
                     && !self.close_after_cancel
                     && ultrazip::is_password_error(&e)
                 {
-                    self.locked_names |= action == Action::List;
-                    self.ask_password(
-                        ctx,
-                        if quick_extract {
-                            Action::Extract
-                        } else {
-                            action
-                        },
-                    );
+                    if action == Action::List {
+                        self.protection.get_or_insert(Protection::Names);
+                    }
+                    self.ask_password(ctx, requested, supplied_password);
                 } else {
                     self.fail(format!("{e:#}"));
                 }
             }
             Ok(report) => {
+                if action == Action::List
+                    && !supplied_password
+                    && !self.close_after_cancel
+                    && let Some(entry) = report
+                        .entries
+                        .iter()
+                        .filter(|entry| entry.encrypted && !entry.directory)
+                        .min_by_key(|entry| entry.size.unwrap_or(u64::MAX))
+                {
+                    // ZIP and archives with public headers can list names without
+                    // a password. Do not publish them in the UI until unlocked.
+                    self.protection = Some(Protection::Contents(entry.name.clone()));
+                    self.contents.clear();
+                    self.selected.clear();
+                    self.loaded = false;
+                    self.ask_password(ctx, requested, false);
+                    return;
+                }
                 let secs = report.elapsed.as_secs_f64();
                 let speed = report.plain_bytes as f64 / MIB as f64 / secs;
                 let stats = format!(

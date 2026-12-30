@@ -244,7 +244,7 @@ mod tests {
         let mut app = App::default();
         app.load(&ctx, archive);
         finish(&ctx, &mut app);
-        assert!(app.locked_names && !app.error && !app.loaded);
+        assert!(app.protection.is_some() && !app.error && !app.loaded);
         assert_eq!(app.unlock.as_ref().unwrap().action, Action::List);
         for _ in 0..2 {
             let _ = ctx.run(RawInput::default(), |ctx| app.password_dialog(ctx));
@@ -265,8 +265,11 @@ mod tests {
         answer(&ctx, &mut app, "test pass", Key::Enter);
         assert!(app.loaded && app.unlock.is_none() && app.completed.is_none());
         assert_eq!(app.contents[0].name, "sample.txt");
+        assert!(app.password.is_empty());
         app.start(&ctx, Action::Extract);
-        finish(&ctx, &mut app);
+        assert_eq!(app.unlock.as_ref().unwrap().action, Action::Extract);
+        assert!(!Path::new(&app.destination).exists());
+        answer(&ctx, &mut app, "test pass", Key::Enter);
         assert_eq!(
             fs::read(app.completed.unwrap().join("sample.txt")).unwrap(),
             b"data"
@@ -274,7 +277,54 @@ mod tests {
     }
 
     #[test]
-    fn visible_zip_names_only_prompt_for_test_or_extraction() {
+    fn public_7z_headers_allow_cancel_then_direct_extraction() {
+        use sevenz_rust2::{
+            ArchiveEntry, ArchiveWriter, Password,
+            encoder_options::{AesEncoderOptions, Lzma2Options},
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let archive = temp.path().join("public.7z");
+        let mut writer = ArchiveWriter::new(fs::File::create(&archive).unwrap()).unwrap();
+        writer.set_content_methods(vec![
+            AesEncoderOptions::new(Password::from("test pass")).into(),
+            Lzma2Options::from_level_mt(0, 1, 4 * 1024 * 1024).into(),
+        ]);
+        writer.set_encrypt_header(false);
+        let mut entry = ArchiveEntry::new_file("sample.txt");
+        entry.has_stream = true;
+        writer
+            .push_archive_entry(entry, Some(&b"data"[..]))
+            .unwrap();
+        writer.finish().unwrap();
+
+        let ctx = Context::default();
+        crate::ui::setup(&ctx);
+        let mut app = launch(Some(Command::Extract), &[&archive]);
+        assert!(matches!(
+            app.protection,
+            Some(crate::Protection::Contents(_))
+        ));
+        assert_eq!(app.unlock.as_ref().unwrap().action, Action::List);
+        assert!(app.contents.is_empty() && !app.loaded);
+        answer(&ctx, &mut app, "test pass", Key::Enter);
+        assert!(app.loaded && app.password.is_empty());
+        assert_eq!(app.contents[0].name, "sample.txt");
+        app.load(&ctx, archive);
+        finish(&ctx, &mut app);
+        answer(&ctx, &mut app, "", Key::Escape);
+        assert!(app.contents.is_empty() && !app.loaded);
+        app.start(&ctx, Action::Extract);
+        assert_eq!(app.unlock.as_ref().unwrap().action, Action::Extract);
+        assert!(!Path::new(&app.destination).exists());
+        answer(&ctx, &mut app, "test pass", Key::Enter);
+        assert_eq!(
+            fs::read(app.completed.unwrap().join("sample.txt")).unwrap(),
+            b"data"
+        );
+    }
+
+    #[test]
+    fn public_zip_headers_prompt_before_open_and_again_for_each_operation() {
         let temp = tempfile::tempdir().unwrap();
         let files = ["a.txt", "b.txt"].map(|name| temp.path().join(name));
         for file in &files {
@@ -287,14 +337,24 @@ mod tests {
         let ctx = Context::default();
         crate::ui::setup(&ctx);
         let mut app = launch(None, &[&archive]);
-        assert!(app.loaded && app.unlock.is_none());
+        assert_eq!(app.unlock.as_ref().unwrap().action, Action::List);
+        assert!(!app.loaded && app.contents.is_empty());
+        answer(&ctx, &mut app, "wrong", Key::Enter);
+        assert_eq!(app.unlock.as_ref().unwrap().action, Action::List);
+        assert!(app.contents.is_empty() && app.password.is_empty());
+        answer(&ctx, &mut app, "test pass", Key::Enter);
+        assert!(app.loaded && app.unlock.is_none() && app.password.is_empty());
+        assert_eq!(app.contents.len(), 2);
+        assert!(!Path::new(&app.destination).exists());
         app.start(&ctx, Action::Test);
         assert_eq!(app.unlock.as_ref().unwrap().action, Action::Test);
-        answer(&ctx, &mut app, "", Key::Escape);
+        answer(&ctx, &mut app, "test pass", Key::Enter);
+        assert!(!app.error && app.password.is_empty());
         let output = temp.path().join("custom");
         app.destination = output.display().to_string();
         app.selected.insert("b.txt".into());
         app.start(&ctx, Action::Extract);
+        assert_eq!(app.unlock.as_ref().unwrap().action, Action::Extract);
         answer(&ctx, &mut app, "wrong", Key::Enter);
         assert!(app.unlock.is_some() && !output.exists());
         answer(&ctx, &mut app, "test pass", Key::Enter);

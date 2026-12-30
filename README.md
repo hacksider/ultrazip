@@ -1,4 +1,4 @@
-# UltraZip 0.9.3
+# UltraZip 0.9.4
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -46,7 +46,7 @@ UltraZip follows the Windows app mode and accent color. Change either in **Setti
 <a href="docs/extract.png"><img src="docs/extract.png" width="49%" alt="UltraZip Extract in dark mode showing the folders and files in a BETLOG backup"></a>
 
 - **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt ZIP, RAR, 7z or BETLOG.
-- **Extract** — Drop an archive onto the window or press **Ctrl+O**. UltraZip asks for the password when it needs to read encrypted names or data. Enter it and press **Enter** to continue opening, testing or extracting. Press **Esc** to cancel. If names are locked, choose **Unlock** to try again.
+- **Extract** — Drop an archive onto the window or press **Ctrl+O**. UltraZip asks for a password before showing a protected archive and asks again when you extract or test encrypted files. If filenames are public, UltraZip checks an encrypted file in memory before showing the list. Explorer’s **Extract to** asks once and goes straight to extraction. Press **Enter** to continue or **Esc** to cancel. Choose **Unlock** to try opening again.
 - **Choose files** — Click a row or its checkbox to select a file or folder. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the whole archive. Filtering alone never changes the selection.
 - **Test** decodes and checks the archive without creating output files. **Show folder** opens the destination after a successful operation.
 - **Track progress** in the bottom bar, or use **Cancel** to stop a running job. The droplet marks .betlog files in both views. A small lock on the droplet means that entry is encrypted inside the open archive.

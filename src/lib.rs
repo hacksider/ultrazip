@@ -158,7 +158,7 @@ pub struct Job {
     pub workers: usize,
     pub device: Device,
     pub max_bytes: u64,
-    /// Exact archive paths selected for extraction. Empty means everything.
+    /// Exact archive paths selected for testing or extraction. Empty means everything.
     pub include: std::collections::HashSet<String>,
     pub progress: Arc<Progress>,
 }
@@ -214,8 +214,8 @@ impl Job {
         ensure!(!self.inputs.is_empty(), "Select files or a folder first");
         let create = self.action == Action::Create;
         ensure!(
-            self.include.is_empty() || self.action == Action::Extract,
-            "Member selection applies to extraction only"
+            self.include.is_empty() || matches!(self.action, Action::Extract | Action::Test),
+            "Member selection applies to testing and extraction only"
         );
         ensure!(
             create || self.inputs.len() == 1,

@@ -215,7 +215,7 @@ impl App {
             self.visible = false;
             if self.extracting {
                 self.archive = None;
-                self.locked_names = false;
+                self.protection = None;
                 self.auth.required = None;
                 self.opened_solid = false;
                 self.contents.clear();
@@ -441,7 +441,7 @@ impl App {
                 c - vec2(0., 24.),
                 if waiting {
                     "Reading archive…"
-                } else if self.locked_names {
+                } else if self.protection.is_some() {
                     "Password required"
                 } else {
                     "Unable to read contents"
@@ -453,7 +453,7 @@ impl App {
                 center(
                     ui,
                     c,
-                    if self.locked_names {
+                    if self.protection.is_some() {
                         "Unlock the archive to see its contents."
                     } else {
                         "Check the archive and try again."
@@ -464,12 +464,12 @@ impl App {
                 if button(
                     ui,
                     Rect::from_center_size(c + vec2(0., 36.), vec2(112., 28.)),
-                    if self.locked_names {
+                    if self.protection.is_some() {
                         glyph::LOCK_KEY
                     } else {
                         glyph::ARROWS_CLOCKWISE
                     },
-                    if self.locked_names {
+                    if self.protection.is_some() {
                         "Unlock"
                     } else {
                         "Try again"
@@ -819,7 +819,8 @@ impl App {
                 }
             }
         } else {
-            let encrypted = self.locked_names || self.contents.iter().any(|entry| entry.encrypted);
+            let encrypted =
+                self.protection.is_some() || self.contents.iter().any(|entry| entry.encrypted);
             self.password_field(ui, ctx, rect(12., y, 312., 28.), encrypted);
             if betlog {
                 label(ui, pos2(340., y + 14.), "Device", bold(13.), palette.text);

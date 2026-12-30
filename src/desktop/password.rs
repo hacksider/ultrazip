@@ -1,5 +1,12 @@
 use super::*;
 
+pub(super) enum Protection {
+    Names,
+    // Listing this archive does not validate a password. Remember a member
+    // that can be checked without extracting anything to disk.
+    Contents(String),
+}
+
 pub(super) struct Prompt {
     pub action: Action,
     input: Zeroizing<String>,
@@ -15,8 +22,7 @@ impl App {
             || self.unlock.is_some()
     }
 
-    pub(super) fn ask_password(&mut self, ctx: &Context, action: Action) {
-        let retry = !self.password.is_empty();
+    pub(super) fn ask_password(&mut self, ctx: &Context, action: Action, retry: bool) {
         self.password.zeroize();
         self.visible = false;
         self.reset_status();
