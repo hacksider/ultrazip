@@ -1,4 +1,4 @@
-# UltraZip 0.9.1
+# UltraZip 0.9.2
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -40,8 +40,10 @@ Download the **-guide.betlog** sample from the release, then double-click it or 
 
 The compact window opens at 820 × 488 and resizes down to 704 × 400. The toolbar changes with **Create** and **Extract**. Resize the window to see more files while the output path and action button stay below the list.
 
-<a href="docs/create.png"><img src="docs/create.png" width="49%" alt="UltraZip Create with BETLOG selected and the infinity droplet beside it"></a>
-<a href="docs/extract.png"><img src="docs/extract.png" width="49%" alt="UltraZip showing the folders and files in a BETLOG backup"></a>
+UltraZip follows the Windows app mode and accent color. Change either in **Settings → Personalization → Colors** while UltraZip is open. Buttons and selections use a lighter or darker shade of the accent when needed for contrast. If the accent is unavailable, UltraZip uses purple.
+
+<a href="docs/create.png"><img src="docs/create.png" width="49%" alt="UltraZip Create in light mode with BETLOG selected"></a>
+<a href="docs/extract.png"><img src="docs/extract.png" width="49%" alt="UltraZip Extract in dark mode showing the folders and files in a BETLOG backup"></a>
 
 - **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt ZIP, RAR, 7z or BETLOG.
 - **Extract** — Drop an archive onto the window or press **Ctrl+O**. For encrypted names, enter the password and press Enter. For encrypted contents, enter the password before testing or extracting.

@@ -15,7 +15,7 @@ impl App {
     fn draw_logo(&self, ui: &Ui, area: Rect) {
         if let Some(logo) = &self.logo {
             ui.painter()
-                .image(logo.id(), area, rect(0., 0., 1., 1.), WHITE);
+                .image(logo.id(), area, rect(0., 0., 1., 1.), Color32::WHITE);
         }
     }
 
@@ -60,7 +60,7 @@ impl App {
                     self.mismatch = false;
                 }
                 if self.mismatch {
-                    ui.colored_label(RED, "Passwords do not match.");
+                    ui.colored_label(colors(ui).error, "Passwords do not match.");
                 }
                 ui.add_space(8.);
                 let (buttons, _) = ui.allocate_exact_size(vec2(344., 30.), Sense::hover());
@@ -96,6 +96,7 @@ impl App {
     }
 
     pub(super) fn workspace(&mut self, ui: &mut Ui, full: Rect) {
+        let palette = colors(ui);
         let ctx = ui.ctx().clone();
         self.toolbar(ui, &ctx, full.width());
         let betlog = if self.extracting {
@@ -119,7 +120,7 @@ impl App {
             settings_height,
         );
         let body = rect(0., TOOLBAR, full.width(), options.top() - TOOLBAR);
-        ui.painter().rect_filled(body, 0, WHITE);
+        ui.painter().rect_filled(body, 0, palette.surface);
         line(ui, 0., body.top(), body.width());
         let hover = ui.input(|i| !i.raw.hovered_files.is_empty());
         let empty = if self.extracting {
@@ -139,8 +140,9 @@ impl App {
     }
 
     fn toolbar(&mut self, ui: &mut Ui, ctx: &Context, width: f32) {
+        let palette = colors(ui);
         ui.painter()
-            .rect_filled(rect(0., 0., width, TOOLBAR), 0, WHITE);
+            .rect_filled(rect(0., 0., width, TOOLBAR), 0, palette.surface);
         self.draw_logo(ui, rect(9., 8., 28., 28.));
         for (i, (icon, title)) in [
             (glyph::FILE_PLUS, "Create"),
@@ -244,11 +246,12 @@ impl App {
             Align2::RIGHT_CENTER,
             description,
             FontId::proportional(13.),
-            SOFT,
+            palette.muted,
         );
     }
 
     fn drop_area(&mut self, ui: &mut Ui, ctx: &Context, r: Rect, hover: bool) {
+        let palette = colors(ui);
         let hit = ui
             .interact(r, Id::new("drop"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
@@ -256,8 +259,8 @@ impl App {
             ui.painter().rect(
                 r.shrink(4.),
                 4,
-                LILAC,
-                Stroke::new(1_f32, PURPLE),
+                palette.tint,
+                Stroke::new(1_f32, palette.accent),
                 StrokeKind::Inside,
             );
         }
@@ -282,16 +285,20 @@ impl App {
                 glyph::FOLDER_PLUS
             },
             36.,
-            PURPLE,
+            palette.accent,
         );
-        center(ui, c + vec2(0., 12.), title, bold(15.), INK);
+        center(ui, c + vec2(0., 12.), title, bold(15.), palette.text);
         if !hover {
             center(
                 ui,
                 c + vec2(0., 33.),
                 "or click to browse",
                 FontId::proportional(13.),
-                if hit.hovered() { PURPLE } else { SOFT },
+                if hit.hovered() {
+                    palette.accent
+                } else {
+                    palette.muted
+                },
             );
         }
         if hit.clicked() {
@@ -300,8 +307,9 @@ impl App {
     }
 
     fn table_header(&self, ui: &Ui, r: Rect, split: f32) -> Rect {
+        let palette = colors(ui);
         let head = rect(r.left(), r.top(), r.width(), 26.);
-        ui.painter().rect_filled(head, 0, BG);
+        ui.painter().rect_filled(head, 0, palette.panel);
         line(ui, head.left(), head.top(), head.width());
         line(ui, head.left(), head.bottom(), head.width());
         divider(ui, split, head.top() + 5., 16.);
@@ -310,7 +318,7 @@ impl App {
             head.left_center() + vec2(if self.extracting { 56. } else { 34. }, 0.),
             "Name",
             bold(13.),
-            INK,
+            palette.text,
         );
         if self.extracting {
             ui.painter().text(
@@ -318,7 +326,7 @@ impl App {
                 Align2::RIGHT_CENTER,
                 "Size",
                 bold(13.),
-                INK,
+                palette.text,
             );
         } else {
             label(
@@ -326,13 +334,14 @@ impl App {
                 pos2(split + 10., head.center().y),
                 "Folder",
                 bold(13.),
-                INK,
+                palette.text,
             );
         }
         Rect::from_min_max(head.left_bottom() + vec2(0., 1.), r.max)
     }
 
     fn file_list(&mut self, ui: &mut Ui, r: Rect) {
+        let palette = colors(ui);
         let split = (r.width() * 0.45).round();
         let list = self.table_header(ui, r, split);
         let mut remove = None;
@@ -349,7 +358,7 @@ impl App {
                     glyph::FILE_TEXT
                 };
                 if response.hovered() {
-                    ui.painter().rect_filled(row, 0, BG);
+                    ui.painter().rect_filled(row, 0, palette.panel);
                 }
                 response.on_hover_text(path.display().to_string());
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -358,7 +367,7 @@ impl App {
                     ui,
                     rect(split + 10., row.top(), row.right() - split - 42., ROW),
                     &path.parent().unwrap_or(path).display().to_string(),
-                    SOFT,
+                    palette.muted,
                 );
                 if button(
                     ui,
@@ -384,21 +393,22 @@ impl App {
     }
 
     fn name_cell(&self, ui: &Ui, r: Rect, icon: &str, title: &str) {
+        let palette = colors(ui);
         let center = r.left_center() + vec2(9., 0.);
         if betlog_file(title, icon) {
             self.draw_logo(ui, Rect::from_center_size(center, Vec2::splat(18.)));
             if icon == glyph::LOCK_KEY {
                 let badge = center + vec2(6., 4.);
-                ui.painter().circle_filled(badge, 6., WHITE);
-                symbol(ui, badge, glyph::LOCK_KEY, 11., PURPLE);
+                ui.painter().circle_filled(badge, 6., palette.surface);
+                symbol(ui, badge, glyph::LOCK_KEY, 11., palette.accent);
             }
         } else {
             let color = if icon == glyph::FOLDER {
-                Color32::from_rgb(188, 121, 12)
+                palette.folder
             } else if icon == glyph::LOCK_KEY {
-                PURPLE
+                palette.accent
             } else {
-                SOFT
+                palette.muted
             };
             symbol(ui, center, icon, 17., color);
         }
@@ -406,11 +416,12 @@ impl App {
             ui,
             Rect::from_min_max(r.min + vec2(24., 0.), r.max),
             title,
-            INK,
+            palette.text,
         );
     }
 
     fn archive_panel(&mut self, ui: &mut Ui, ctx: &Context, r: Rect) {
+        let palette = colors(ui);
         let path = self.archive.as_ref().unwrap();
         let file = rect(10., r.top() + 5., r.width() - 248., 28.);
         self.name_cell(
@@ -433,7 +444,7 @@ impl App {
                     "Unable to read contents"
                 },
                 bold(15.),
-                INK,
+                palette.text,
             );
             if !waiting {
                 center(
@@ -441,7 +452,7 @@ impl App {
                     c,
                     "If encrypted, enter the password and try again.",
                     FontId::proportional(13.),
-                    SOFT,
+                    palette.muted,
                 );
                 if button(
                     ui,
@@ -487,7 +498,7 @@ impl App {
                     "No matching entries"
                 },
                 bold(15.),
-                SOFT,
+                palette.muted,
             );
         }
         let mut rows = ui.new_child(UiBuilder::new().max_rect(list).id_salt("archive-list"));
@@ -519,8 +530,11 @@ impl App {
                 }
                 checked |= inherited;
                 if checked || response.hovered() {
-                    ui.painter()
-                        .rect_filled(row, 0, if checked { LILAC } else { BG });
+                    ui.painter().rect_filled(
+                        row,
+                        0,
+                        if checked { palette.tint } else { palette.panel },
+                    );
                 }
                 // The whole name and size are a target, even with a small checkbox.
                 let clicked = !inherited
@@ -555,7 +569,7 @@ impl App {
                         Align2::RIGHT_CENTER,
                         item.size.map_or_else(|| "—".into(), human),
                         FontId::proportional(13.),
-                        SOFT,
+                        palette.muted,
                     );
                 }
             }
@@ -572,6 +586,7 @@ impl App {
     }
 
     fn format_menu(&mut self, ui: &mut Ui, area: Rect) {
+        let palette = colors(ui);
         let f = self.format();
         let betlog = f == Format::Betlog;
         let mut choice = f;
@@ -582,7 +597,7 @@ impl App {
         selected.append(
             &f.suffix().to_uppercase(),
             23.,
-            TextFormat::simple(TextStyle::Button.resolve(menu.style()), INK),
+            TextFormat::simple(TextStyle::Button.resolve(menu.style()), palette.text),
         );
         let dropdown = egui::ComboBox::from_id_salt("format")
             .width(area.width())
@@ -615,19 +630,20 @@ impl App {
         if betlog {
             self.draw_logo(ui, Rect::from_center_size(center, Vec2::splat(18.)));
         } else {
-            symbol(ui, center, glyph::FILE_ZIP, 18., SOFT);
+            symbol(ui, center, glyph::FILE_ZIP, 18., palette.muted);
         }
         self.change_format(choice);
     }
 
     fn device_menu(&mut self, ui: &mut Ui, area: Rect, solid: bool) {
+        let palette = colors(ui);
         if solid {
             ui.painter().text(
                 area.center(),
                 Align2::CENTER_CENTER,
                 "CPU · Solid",
                 bold(13.),
-                PURPLE,
+                palette.accent,
             );
         } else {
             let mut menu = ui.new_child(UiBuilder::new().max_rect(area));
@@ -673,7 +689,8 @@ impl App {
     }
 
     fn password_field(&mut self, ui: &mut Ui, ctx: &Context, area: Rect, encrypted: bool) {
-        label(ui, area.left_center(), "Password", bold(13.), INK);
+        let palette = colors(ui);
+        label(ui, area.left_center(), "Password", bold(13.), palette.text);
         let area = Rect::from_min_max(area.min + vec2(66., 0.), area.max);
         let response = field(
             ui,
@@ -713,16 +730,17 @@ impl App {
     }
 
     fn settings(&mut self, ui: &mut Ui, ctx: &Context, r: Rect, betlog: bool) {
+        let palette = colors(ui);
         let create = !self.extracting;
         let y = r.top() + 9.;
         let right = r.right() - 12.;
         if create {
-            label(ui, pos2(12., y + 14.), "Format", bold(13.), INK);
+            label(ui, pos2(12., y + 14.), "Format", bold(13.), palette.text);
             self.format_menu(ui, rect(78., y, 126., 28.));
             let f = self.format();
             let group = rect(270., y, 194., 28.);
             if f.lz4() {
-                label(ui, pos2(220., y + 14.), "Device", bold(13.), INK);
+                label(ui, pos2(220., y + 14.), "Device", bold(13.), palette.text);
                 segmented(
                     ui,
                     group,
@@ -743,10 +761,10 @@ impl App {
                         "MSZIP compression"
                     },
                     FontId::proportional(13.),
-                    SOFT,
+                    palette.muted,
                 );
             } else {
-                label(ui, pos2(220., y + 14.), "Level", bold(13.), INK);
+                label(ui, pos2(220., y + 14.), "Level", bold(13.), palette.text);
                 segmented(
                     ui,
                     group,
@@ -766,7 +784,7 @@ impl App {
                     pos2(480., y + 14.),
                     "Password unavailable",
                     FontId::proportional(13.),
-                    SOFT,
+                    palette.muted,
                 );
             }
             if betlog && f == Format::Betlog {
@@ -779,7 +797,7 @@ impl App {
                         self.status = "Solid archives require UltraZip 0.6.0 or later.".into();
                     }
                 }
-                label(ui, pos2(220., y + 50.), "Device", bold(13.), INK);
+                label(ui, pos2(220., y + 50.), "Device", bold(13.), palette.text);
                 self.device_menu(ui, rect(270., y + 36., 194., 28.), self.solid);
                 if cfg!(windows) {
                     self.authenticator_button(ui, rect(546., y + 36., 146., 28.));
@@ -789,7 +807,7 @@ impl App {
             let encrypted = self.contents.iter().any(|entry| entry.encrypted);
             self.password_field(ui, ctx, rect(12., y, 312., 28.), encrypted);
             if betlog {
-                label(ui, pos2(340., y + 14.), "Device", bold(13.), INK);
+                label(ui, pos2(340., y + 14.), "Device", bold(13.), palette.text);
                 self.device_menu(ui, rect(390., y, 134., 28.), self.opened_solid);
             }
             if cfg!(windows) && self.auth.required.is_some() {
@@ -807,7 +825,7 @@ impl App {
                     pos2(342., y + 14.),
                     hint,
                     FontId::proportional(13.),
-                    SOFT,
+                    palette.muted,
                 );
             }
         }
@@ -817,7 +835,7 @@ impl App {
             pos2(12., area.center().y),
             if create { "Save as" } else { "Extract to" },
             bold(13.),
-            INK,
+            palette.text,
         );
         let resp = field(
             ui,
@@ -876,9 +894,13 @@ impl App {
     }
 
     pub(super) fn footer(&mut self, ui: &mut Ui, r: Rect) {
+        let palette = colors(ui);
         let y = r.bottom() - STATUS / 2.;
-        ui.painter()
-            .rect_filled(rect(0., r.bottom() - STATUS, r.width(), STATUS), 0, WHITE);
+        ui.painter().rect_filled(
+            rect(0., r.bottom() - STATUS, r.width(), STATUS),
+            0,
+            palette.surface,
+        );
         line(ui, 0., r.bottom() - STATUS, r.width());
         if let Some(active) = &self.running {
             let (done, total) = active.progress.bytes();
@@ -892,10 +914,12 @@ impl App {
             } else {
                 action_name(active.action)
             };
-            label(ui, pos2(12., y), desc, bold(13.), PURPLE);
+            label(ui, pos2(12., y), desc, bold(13.), palette.accent);
             ui.place(
                 rect(142., y - 5., r.width() - 465., 10.),
-                ProgressBar::new(fraction).animate(true).fill(PURPLE),
+                ProgressBar::new(fraction)
+                    .animate(true)
+                    .fill(palette.accent),
             );
             let seconds = active.start.elapsed().as_secs_f32();
             let speed = done as f32 / MIB as f32 / seconds.max(0.01);
@@ -914,7 +938,7 @@ impl App {
                 Align2::RIGHT_CENTER,
                 text,
                 FontId::proportional(13.),
-                SOFT,
+                palette.muted,
             );
             if button(
                 ui,
@@ -928,8 +952,14 @@ impl App {
                 active.progress.cancel();
             }
         } else if self.status.is_empty() {
-            symbol(ui, pos2(19., y), glyph::CHECK_CIRCLE, 16., GREEN);
-            label(ui, pos2(34., y), "Ready", FontId::proportional(13.), SOFT);
+            symbol(ui, pos2(19., y), glyph::CHECK_CIRCLE, 16., palette.success);
+            label(
+                ui,
+                pos2(34., y),
+                "Ready",
+                FontId::proportional(13.),
+                palette.muted,
+            );
             let gpu = self.gpu.as_deref().unwrap_or("CPU");
             let hardware = rect(100., y - 14., r.width() - 112., 28.);
             ui.painter().with_clip_rect(hardware).text(
@@ -941,7 +971,7 @@ impl App {
                     env!("CARGO_PKG_VERSION")
                 ),
                 FontId::proportional(12.5),
-                SOFT,
+                palette.muted,
             );
             ui.interact(hardware, Id::new("hardware"), Sense::hover())
                 .on_hover_text(format!(
@@ -950,9 +980,9 @@ impl App {
                 ));
         } else {
             let (icon, color) = if self.error {
-                (glyph::X_CIRCLE, RED)
+                (glyph::X_CIRCLE, palette.error)
             } else {
-                (glyph::CHECK_CIRCLE, GREEN)
+                (glyph::CHECK_CIRCLE, palette.success)
             };
             symbol(ui, pos2(19., y), icon, 16., color);
             let status = rect(

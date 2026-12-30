@@ -1,15 +1,7 @@
 use eframe::egui::{self, *};
 use egui_phosphor::Variant;
 
-pub const INK: Color32 = Color32::from_rgb(29, 34, 56);
-pub const SOFT: Color32 = Color32::from_rgb(100, 110, 134);
-pub const PURPLE: Color32 = Color32::from_rgb(99, 69, 228);
-pub const LILAC: Color32 = Color32::from_rgb(239, 236, 255);
-pub const EDGE: Color32 = Color32::from_rgb(221, 224, 235);
-pub const BG: Color32 = Color32::from_rgb(245, 246, 251);
-pub const WHITE: Color32 = Color32::WHITE;
-pub const GREEN: Color32 = Color32::from_rgb(18, 132, 103);
-pub const RED: Color32 = Color32::from_rgb(182, 48, 79);
+use super::{colors, theme};
 
 pub fn setup(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
@@ -47,19 +39,10 @@ pub fn setup(ctx: &Context) {
         }
     }
     ctx.set_fonts(fonts);
-    ctx.set_visuals(Visuals::light());
-    ctx.style_mut(|s| {
-        s.visuals.override_text_color = Some(INK);
-        s.visuals.selection.bg_fill = Color32::from_rgb(199, 192, 255);
-        s.visuals.selection.stroke.color = PURPLE;
-        s.visuals.window_fill = WHITE;
-        s.visuals.window_stroke = Stroke::new(1_f32, EDGE);
-        s.visuals.widgets.hovered.weak_bg_fill = LILAC;
-        s.visuals.widgets.inactive.weak_bg_fill = WHITE;
-        s.visuals.widgets.inactive.bg_stroke = Stroke::new(1_f32, EDGE);
-        s.visuals.widgets.hovered.bg_stroke = Stroke::new(1_f32, PURPLE);
-        s.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, EDGE);
-        s.visuals.widgets.noninteractive.fg_stroke.color = SOFT;
+    ctx.set_theme(ThemePreference::System);
+    ctx.options_mut(|o| o.fallback_theme = Theme::Light);
+    theme::apply(ctx, None);
+    ctx.all_styles_mut(|s| {
         s.visuals.widgets.inactive.corner_radius = 4.into();
         s.visuals.widgets.hovered.corner_radius = 4.into();
         s.visuals.widgets.active.corner_radius = 4.into();
@@ -94,11 +77,13 @@ pub fn symbol(ui: &Ui, p: Pos2, glyph: &str, size: f32, color: Color32) {
 }
 
 pub fn line(ui: &Ui, x: f32, y: f32, w: f32) {
-    ui.painter().hline(x..=x + w, y, Stroke::new(1_f32, EDGE));
+    let c = colors(ui);
+    ui.painter().hline(x..=x + w, y, Stroke::new(1_f32, c.edge));
 }
 
 pub fn divider(ui: &Ui, x: f32, y: f32, h: f32) {
-    ui.painter().vline(x, y..=y + h, Stroke::new(1_f32, EDGE));
+    let c = colors(ui);
+    ui.painter().vline(x, y..=y + h, Stroke::new(1_f32, c.edge));
 }
 
 pub fn clipped(ui: &Ui, r: Rect, text: &str, color: Color32) {
@@ -120,6 +105,7 @@ pub enum Tone {
 }
 
 pub fn button(ui: &mut Ui, r: Rect, icon: &str, title: &str, tone: Tone) -> Response {
+    let c = colors(ui);
     let response = ui
         .interact(
             r,
@@ -132,30 +118,30 @@ pub fn button(ui: &mut Ui, r: Rect, icon: &str, title: &str, tone: Tone) -> Resp
     let (bg, fg, stroke) = match tone {
         Tone::Primary => (
             if hover {
-                Color32::from_rgb(77, 52, 198)
+                c.accent.lerp_to_gamma(c.text, 0.18)
             } else {
-                PURPLE
+                c.accent
             },
-            WHITE,
+            c.surface,
             Stroke::NONE,
         ),
         Tone::Soft => (
             if hover {
-                Color32::from_rgb(224, 218, 255)
+                c.tint.lerp_to_gamma(c.surface, 0.45)
             } else {
-                LILAC
+                c.tint
             },
-            PURPLE,
+            c.accent,
             Stroke::NONE,
         ),
         Tone::Border => (
-            if hover { BG } else { WHITE },
-            INK,
-            Stroke::new(1_f32, if hover { PURPLE } else { EDGE }),
+            if hover { c.panel } else { c.surface },
+            c.text,
+            Stroke::new(1_f32, if hover { c.accent } else { c.edge }),
         ),
         Tone::Plain => (
-            if hover { BG } else { Color32::TRANSPARENT },
-            if hover { PURPLE } else { SOFT },
+            if hover { c.panel } else { Color32::TRANSPARENT },
+            if hover { c.accent } else { c.muted },
             Stroke::NONE,
         ),
     };
@@ -201,17 +187,18 @@ pub fn field(
     icon: &str,
     secret: bool,
 ) -> Response {
+    let c = colors(ui);
     let focus = ui.memory(|m| m.has_focus(Id::new(id)));
     ui.painter().rect(
         r,
         4,
-        WHITE,
-        Stroke::new(1_f32, if focus { PURPLE } else { EDGE }),
+        c.surface,
+        Stroke::new(1_f32, if focus { c.accent } else { c.edge }),
         StrokeKind::Inside,
     );
     let mut input = r.shrink2(vec2(8., 2.));
     if !icon.is_empty() {
-        symbol(ui, pos2(r.left() + 15., r.center().y), icon, 16., SOFT);
+        symbol(ui, pos2(r.left() + 15., r.center().y), icon, 16., c.muted);
         input.min.x += 19.;
     }
     if matches!(id, "password" | "destination") {
@@ -222,15 +209,15 @@ pub fn field(
         let font = FontId::proportional(13.);
         let text = ui
             .painter()
-            .layout_no_wrap(value.clone(), font.clone(), INK);
+            .layout_no_wrap(value.clone(), font.clone(), c.text);
         if text.size().x > input.width() {
             let clip = Rect::from_min_max(input.min + vec2(16., 0.), input.max);
             ui.painter().with_clip_rect(clip).galley(
                 input.right_center() - vec2(text.size().x, text.size().y / 2.),
                 text,
-                INK,
+                c.text,
             );
-            label(ui, input.left_center(), "…", font, SOFT);
+            label(ui, input.left_center(), "…", font, c.muted);
             let hit = ui
                 .interact(input, Id::new(id), Sense::click())
                 .on_hover_cursor(CursorIcon::Text);
@@ -255,8 +242,14 @@ pub fn field(
 }
 
 pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, r: Rect, value: &mut T, choices: &[(T, &str)]) {
-    ui.painter()
-        .rect(r, 4, WHITE, Stroke::new(1_f32, EDGE), StrokeKind::Inside);
+    let c = colors(ui);
+    ui.painter().rect(
+        r,
+        4,
+        c.surface,
+        Stroke::new(1_f32, c.edge),
+        StrokeKind::Inside,
+    );
     let w = (r.width() - 4.) / choices.len() as f32;
     for (i, (option, name)) in choices.iter().enumerate() {
         let b = rect(
@@ -282,14 +275,14 @@ pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, r: Rect, value: &mut T, choic
         let active = *value == *option;
         if active || response.hovered() {
             ui.painter()
-                .rect_filled(b, 3, if active { LILAC } else { BG });
+                .rect_filled(b, 3, if active { c.tint } else { c.panel });
         }
         center(
             ui,
             b.center(),
             name,
             bold(13.),
-            if active { PURPLE } else { SOFT },
+            if active { c.accent } else { c.muted },
         );
     }
 }

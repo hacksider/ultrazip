@@ -4,7 +4,7 @@ default-members = [".", "explorer"]
 resolver = "3"
 
 [workspace.package]
-version = "0.9.1"
+version = "0.9.2"
 
 [package]
 name = "ultrazip"
@@ -25,7 +25,7 @@ required-features = ["desktop"]
 
 [features]
 default = ["desktop", "cuda"]
-desktop = ["dep:eframe", "dep:egui-phosphor", "dep:rfd", "dep:open", "dep:qrcode"]
+desktop = ["dep:eframe", "dep:egui-phosphor", "dep:rfd", "dep:open", "dep:qrcode", "dep:windows"]
 cuda = ["dep:cudarc"]
 
 [dependencies]
@@ -70,6 +70,7 @@ sha2 = "0.11"
 winresource = "0.1"
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["UI_ViewManagement"], optional = true }
 windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_Security_Cryptography"] }
 
 [profile.release]

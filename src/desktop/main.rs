@@ -4,6 +4,7 @@ mod authenticator;
 #[path = "../icon.rs"]
 mod icon;
 mod launcher;
+mod theme;
 mod ui;
 mod workspace;
 
@@ -17,6 +18,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use theme::colors;
 use ui::*;
 use ultrazip::{Action, Device, Entry, Format, Job, Level, MIB, Progress, Report};
 use zeroize::{Zeroize, Zeroizing};
@@ -54,6 +56,8 @@ struct Running {
 
 #[derive(Default)]
 struct App {
+    #[cfg(windows)]
+    accent: Option<theme::desktop::Accent>,
     extracting: bool,
     sources: Vec<PathBuf>,
     archive: Option<PathBuf>,
@@ -118,6 +122,8 @@ impl App {
             repaint.request_repaint();
         });
         let mut app = Self {
+            #[cfg(windows)]
+            accent: theme::desktop::Accent::watch(ctx),
             logo: Some(ctx.load_texture("ultrazip", pixels, TextureOptions::LINEAR)),
             gpu_rx: Some(rx),
             ..Default::default()
@@ -471,6 +477,10 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        #[cfg(windows)]
+        if let Some(accent) = &self.accent {
+            accent.refresh(ctx);
+        }
         self.poll(ctx);
         if self.running.is_none() && self.confirmation.is_none() && !self.auth.open() {
             let paths: Vec<_> = ctx.input(|i| {
@@ -489,7 +499,7 @@ impl eframe::App for App {
             }
         }
         CentralPanel::default()
-            .frame(Frame::NONE.fill(BG))
+            .frame(Frame::NONE.fill(ctx.style().visuals.panel_fill))
             .show(ctx, |ui| {
                 let full = ui.max_rect();
                 let mut workspace = ui.new_child(UiBuilder::new().max_rect(full));

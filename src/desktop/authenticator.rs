@@ -50,7 +50,7 @@ fn draw_qr(ui: &mut Ui, qr: &QrCode) {
     let cell = (196. * pixels / count as f32).floor().max(1.) / pixels;
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(cell * count as f32), Sense::hover());
     let origin = (rect.min.to_vec2() * pixels).round() / pixels;
-    ui.painter().rect_filled(rect, 0, WHITE);
+    ui.painter().rect_filled(rect, 0, Color32::WHITE);
     for y in 0..qr.width() {
         for x in 0..qr.width() {
             if qr[(x, y)] == Color::Dark {
@@ -178,7 +178,7 @@ impl App {
                         }
                         if let Some(id) = active {
                             ui.add_space(8.);
-                            ui.colored_label(PURPLE, id.label());
+                            ui.colored_label(colors(ui).accent, id.label());
                         }
                         ui.add_space(8.);
                         restore = ui.link("Restore from a recovery key").clicked();
@@ -197,7 +197,7 @@ impl App {
                                 draw_qr(ui,qr);
                                 ui.add_space(9.);
                                 ui.vertical(|ui| {
-                                    ui.label(RichText::new(enrollment.id().label()).font(bold(16.)).color(PURPLE));
+                                    ui.label(RichText::new(enrollment.id().label()).font(bold(16.)).color(colors(ui).accent));
                                     ui.add_space(6.);
                                     ui.label("Scan this QR code in Google Authenticator or another time-based code app. If you already paired this profile, look up its current code.");
                                     ui.add_space(8.);
@@ -230,7 +230,7 @@ impl App {
                     }
                 };
                 if !dialog.error.is_empty() {
-                    ui.colored_label(RED, &dialog.error);
+                    ui.colored_label(colors(ui).error, &dialog.error);
                 }
                 (cancel,submit) = actions(ui,title);
                 submit |= enter;
