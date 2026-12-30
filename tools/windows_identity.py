@@ -1,4 +1,4 @@
-"""Prepare the optional signed Windows 11 identity used by File Explorer."""
+"""Prepare signed and local development identities for the Windows 11 menu."""
 import ctypes
 import os
 from pathlib import Path
@@ -64,11 +64,10 @@ def certificate_subject(thumbprint):
     return subject
 
 
-def prepare(folder, version, work, publisher):
-    """Create an identity-only package and link the matching staged desktop binary."""
+def write_manifest(folder, version, payload, publisher):
+    """Resolve both forms of Explorer registration from the same manifest."""
     source = ROOT / "installer/Explorer.appxmanifest"
-    payload = work / "manifest"
-    payload.mkdir()
+    payload.mkdir(exist_ok=True)
     identity = (source.read_text(encoding="utf-8")
                 .replace("@CLSID@", MENU_CLASS.strip("{}")).replace("@VERSION@", version)
                 .replace("@PUBLISHER@", escape(publisher, {'"': '&quot;'})))
@@ -80,12 +79,21 @@ def prepare(folder, version, work, publisher):
                  doc.find(".//{*}Logo").text):
         if not (folder / path).is_file():
             raise FileNotFoundError(f"Identity references missing file {path}")
+    return doc, full_name(name, publisher, version)
+
+
+def prepare(folder, version, work, publisher):
+    """Create an identity-only package and link the matching staged desktop binary."""
+    payload = work / "manifest"
+    doc, full = write_manifest(folder, version, payload, publisher)
+    name = doc.find("{*}Identity").attrib["Name"]
+    app = doc.find(".//{*}Application")
     package = work / f"UltraZip-{version}-menu.msix"
     # External content deliberately lives beside the EXE. Microsoft's sparse
     # packaging instructions require /nv because these files are outside the MSIX.
     subprocess.run([sdk("MakeAppx.exe"), "pack", "/o", "/d", payload, "/nv", "/p", package], check=True)
     with zipfile.ZipFile(package) as archive:
-        if archive.testzip() or archive.read("AppxManifest.xml") != identity.encode("utf-8"):
+        if archive.testzip() or archive.read("AppxManifest.xml") != (payload / "AppxManifest.xml").read_bytes():
             raise RuntimeError("Identity package manifest does not match its source")
     assembly = ET.Element("assembly", {"manifestVersion": "1.0", "xmlns": "urn:schemas-microsoft-com:asm.v1"})
     ET.SubElement(assembly, "assemblyIdentity", {"name": name, "version": version + ".0"})
@@ -101,7 +109,7 @@ def prepare(folder, version, work, publisher):
     subprocess.run([mt, "-nologo", f"-inputresource:{resource}", f"-out:{extracted}"], check=True)
     if ET.parse(extracted).find("{urn:schemas-microsoft-com:msix.v1}msix").attrib != attrs:
         raise RuntimeError("Desktop app identity and MSIX do not match")
-    return package, full_name(name, publisher, version)
+    return package, full
 
 
 

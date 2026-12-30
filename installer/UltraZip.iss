@@ -47,7 +47,10 @@ Source: "{#BundleDir}\ultrazip-desktop.exe"; DestDir: "{app}"; Flags: ignorevers
 Source: "{#BundleDir}\ultrazip.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; A versioned DLL lets setup upgrade while an Explorer window still has the old one loaded.
 Source: "{#BundleDir}\UltraZip-{#AppVersion}-explorer.dll"; DestDir: "{app}"; Flags: replacesameversion
-#ifdef MenuIdentity
+#ifdef MenuManifest
+; Isolated tests inspect the manifest on any build host without registering it.
+Source: "{#MenuManifest}"; DestDir: "{app}\ExplorerMenu"; Flags: ignoreversion; Tasks: explorermenu; Check: TestInstall or SupportsLocalMenu
+#else
 Source: "{#BundleDir}\UltraZip-{#AppVersion}-menu.msix"; DestDir: "{app}"; Flags: ignoreversion
 #endif
 Source: "{#BundleDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion

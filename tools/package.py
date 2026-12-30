@@ -82,10 +82,16 @@ def build_installer(folder, version, icon, menu_id=None):
     iscc = next((p for p in candidates if p and Path(p).is_file()), None)
     if not iscc:
         raise SystemExit("Install Inno Setup 6 or add ISCC.exe to PATH.")
-    defines = [f"/DMenuIdentity={menu_id}"] if menu_id else []
-    subprocess.run([iscc, "/Qp", f"/O{folder.parent}", *defines,
-                    f"/DAppVersion={version}", f"/DBundleDir={folder}",
-                    f"/DAppIcon={icon}", ROOT / "installer/UltraZip.iss"], check=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        defines = []
+        if not menu_id:
+            # Keep the loose development manifest out of the portable bundle.
+            from windows_identity import write_manifest
+            _, menu_id = write_manifest(folder, version, Path(tmp), "CN=UltraZip Local Development")
+            defines.append(f"/DMenuManifest={Path(tmp) / 'AppxManifest.xml'}")
+        subprocess.run([iscc, "/Qp", f"/O{folder.parent}", *defines,
+                        f"/DMenuIdentity={menu_id}", f"/DAppVersion={version}", f"/DBundleDir={folder}",
+                        f"/DAppIcon={icon}", ROOT / "installer/UltraZip.iss"], check=True)
     return folder.parent / f"{folder.name}-setup.exe"
 
 
@@ -113,6 +119,7 @@ def smoke_test(setup, files, folder, version):
                         raise RuntimeError("Unexpected installed version")
                     reg.check_installed(custom=scenario == "existing")
                     reg.check_menu(version)
+                    reg.check_local_manifest(version, signed=any(p.suffix == ".msix" for p in files))
                     if scenario == "clean":
                         subprocess.run([sys.executable, ROOT / "tools/windows_associations.py",
                                         dest / f"UltraZip-{version}-explorer.dll"], check=True, timeout=30)

@@ -1,5 +1,5 @@
-{ Optional sparse identity for the Windows 11 first-level menu. The installer
-  only ships this package when SignTool has validated its signature and trust. }
+{ Windows 11 Explorer accepts a signed sparse package or a loose manifest
+  on development machines. Never change Developer Mode or certificate trust. }
 const
   MenuOwnerKey = 'Software\Hacksider\UltraZip';
 
@@ -10,6 +10,17 @@ begin
   GetWindowsVersionEx(OS);
   Result := OS.Build >= 22000;
 end;
+
+#ifdef MenuManifest
+function SupportsLocalMenu: Boolean;
+var
+  Enabled: Cardinal;
+begin
+  Result := SupportsMenuIdentity and
+    RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock',
+      'AllowDevelopmentWithoutDevLicense', Enabled) and (Enabled = 1);
+end;
+#endif
 
 function RunPackageCommand(Script: String): Boolean;
 var
@@ -45,10 +56,16 @@ procedure CurStepChanged(Step: TSetupStep);
 begin
   if (Step <> ssPostInstall) or TestInstall or (not SupportsMenuIdentity) then exit;
   RemoveMenuIdentity;
-#ifdef MenuIdentity
+#ifdef MenuManifest
+  if not SupportsLocalMenu then exit;
+#endif
   if WizardIsTaskSelected('explorermenu') then begin
     if RunPackageCommand(
+#ifdef MenuManifest
+      'Add-AppxPackage -Register -Path ''.\ExplorerMenu\AppxManifest.xml'' -ExternalLocation $PWD.Path; ' +
+#else
       'Add-AppxPackage -Path ''.\UltraZip-{#AppVersion}-menu.msix'' -ExternalLocation $PWD.Path; ' +
+#endif
       'if (-not (Get-AppxPackage -Name ''Hacksider.UltraZip.Explorer'' | ' +
       'Where-Object { $_.PackageFullName -eq ''{#MenuIdentity}'' })) { exit 1 }') then begin
       RegWriteStringValue(HKCU, MenuOwnerKey, 'MenuOwner', ExpandConstant('{app}'));
@@ -58,5 +75,4 @@ begin
         'UltraZip is available under Show more options in File Explorer.',
         mbInformation, MB_OK, IDOK);
   end;
-#endif
 end;

@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import uuid
 import winreg
+from xml.etree import ElementTree as ET
 
 CLASSES = r"Software\Classes" + "\\"
 TEST_PRODUCT = "UltraZipTest"
@@ -81,6 +82,25 @@ class Registration:
                                    ("MultiSelectModel", "Player"), ("NeverDefault", "")]:
                 require(value(key, name), expected if enabled else None)
 
+    def check_local_manifest(self, version, signed):
+        """Check the installed flyout without registering a real package in tests."""
+        path = self.directory / "ExplorerMenu/AppxManifest.xml"
+        require(path.exists(), not signed)
+        if signed:
+            return
+        doc = ET.parse(path)
+        identity = doc.find("{*}Identity")
+        require(identity.get("Name"), "Hacksider.UltraZip.Explorer")
+        require(identity.get("Version"), version + ".0")
+        require(identity.get("Publisher"), "CN=UltraZip Local Development")
+        server = doc.find(".//{*}Class")
+        clsid = MENU_CLASS.strip("{}")
+        require(server.get("Id"), clsid)
+        require(server.get("Path"), f"UltraZip-{version}-explorer.dll")
+        verbs = sorted((item.get("Type"), verb.get("Clsid"))
+                       for item in doc.findall(".//{*}ItemType") for verb in item.findall("{*}Verb"))
+        require(verbs, [("*", clsid), ("Directory", clsid)])
+
     def simulate_customization(self):
         for key, data in [(self.ext, OTHER_APP), (self.icon, OTHER_ICON)]:
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, CLASSES + key) as k:
@@ -99,6 +119,7 @@ class Registration:
             require(query(self.ext, 15).replace('"', ''), icon.replace('"', ''))
 
     def check_removed(self, custom=False):
+        require((self.directory / "ExplorerMenu/AppxManifest.xml").exists(), False)
         require(value(self.progid), None)
         require(value(self.progid + r"\shell\open\command"), None)
         require(value(self.open_with, self.progid), None)
