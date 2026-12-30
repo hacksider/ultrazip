@@ -47,7 +47,7 @@ fn draw_qr(ui: &mut Ui, qr: &QrCode) {
     // Paint whole physical pixels, including the four-module quiet zone.
     let pixels = ui.ctx().pixels_per_point();
     let count = qr.width() + 8;
-    let cell = (216. * pixels / count as f32).floor().max(1.) / pixels;
+    let cell = (196. * pixels / count as f32).floor().max(1.) / pixels;
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(cell * count as f32), Sense::hover());
     let origin = (rect.min.to_vec2() * pixels).round() / pixels;
     ui.painter().rect_filled(rect, 0, WHITE);
@@ -67,7 +67,7 @@ fn draw_qr(ui: &mut Ui, qr: &QrCode) {
 
 fn entry(ui: &mut Ui, value: &mut String, recovery: bool) -> bool {
     ui.add_space(9.);
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::hover());
     let response = field(
         ui,
         if recovery {
@@ -89,11 +89,11 @@ fn entry(ui: &mut Ui, value: &mut String, recovery: bool) -> bool {
 }
 
 fn actions(ui: &mut Ui, title: &str) -> (bool, bool) {
-    ui.add_space(14.);
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.), Sense::hover());
+    ui.add_space(8.);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::hover());
     let cancel = button(
         ui,
-        rect(r.left(), r.top(), 112., 40.),
+        rect(r.left(), r.top(), 112., 30.),
         "",
         "Cancel",
         Tone::Border,
@@ -101,7 +101,7 @@ fn actions(ui: &mut Ui, title: &str) -> (bool, bool) {
     .clicked();
     let go = button(
         ui,
-        rect(r.left() + 124., r.top(), r.width() - 124., 40.),
+        rect(r.left() + 124., r.top(), r.width() - 124., 30.),
         "",
         title,
         Tone::Primary,
@@ -162,11 +162,11 @@ impl App {
         let mut submit = false;
         let mut restore = false;
         let modal = Modal::new(Id::new("authenticator"))
-            .frame(Frame::window(&ctx.style()).inner_margin(24).corner_radius(14))
+            .frame(Frame::window(&ctx.style()).inner_margin(14).corner_radius(6))
             .show(ctx, |ui| {
                 let pair = matches!(dialog.screen, Screen::Pair{..});
                 ui.set_width(if pair {560.} else {382.});
-                ui.label(RichText::new("Authenticator").font(bold(20.)));
+                ui.label(RichText::new("Authenticator").font(bold(16.)));
                 ui.add_space(8.);
                 let mut enter = false;
                 let title = match &mut dialog.screen {
@@ -191,32 +191,35 @@ impl App {
                         "Continue"
                     }
                     Screen::Pair {enrollment, qr, saved, restoring} => {
-                        ui.horizontal_top(|ui| {
-                            draw_qr(ui,qr);
-                            ui.add_space(9.);
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(enrollment.id().label()).font(bold(16.)).color(PURPLE));
-                                ui.add_space(6.);
-                                ui.label("Scan this QR code in Google Authenticator or another time-based code app. If you already paired this profile, look up its current code.");
-                                ui.add_space(8.);
-                                ui.label("Manual setup key");
-                                ui.monospace(enrollment.manual_key().as_str());
+                        // Keep code entry and both actions reachable in short windows.
+                        ScrollArea::vertical().max_height(ctx.content_rect().height() - 180.).show(ui, |ui| {
+                            ui.horizontal_top(|ui| {
+                                draw_qr(ui,qr);
+                                ui.add_space(9.);
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new(enrollment.id().label()).font(bold(16.)).color(PURPLE));
+                                    ui.add_space(6.);
+                                    ui.label("Scan this QR code in Google Authenticator or another time-based code app. If you already paired this profile, look up its current code.");
+                                    ui.add_space(8.);
+                                    ui.label("Manual setup key");
+                                    ui.monospace(enrollment.manual_key().as_str());
+                                });
                             });
+                            if !*restoring {
+                                ui.separator();
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new("Recovery key").font(bold(15.)));
+                                    if ui.link("Copy key").on_hover_text("Copies sensitive information to your clipboard").clicked() {
+                                        ctx.copy_text(enrollment.recovery_key().to_string());
+                                    }
+                                });
+                                let key = enrollment.recovery_key();
+                                ui.monospace(&key[..53]);
+                                ui.monospace(&key[54..]);
+                                ui.label("This key is shown once. Keep it separate from your archive and password.");
+                                ui.checkbox(saved, "I saved my recovery key in a safe place.");
+                            }
                         });
-                        if !*restoring {
-                            ui.separator();
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new("Recovery key").font(bold(15.)));
-                                if ui.link("Copy key").on_hover_text("Copies sensitive information to your clipboard").clicked() {
-                                    ctx.copy_text(enrollment.recovery_key().to_string());
-                                }
-                            });
-                            let key = enrollment.recovery_key();
-                            ui.monospace(&key[..53]);
-                            ui.monospace(&key[54..]);
-                            ui.label("This key is shown once. Keep it separate from your archive and password.");
-                            ui.checkbox(saved, "I saved my recovery key in a safe place.");
-                        }
                         enter = entry(ui, &mut dialog.input, false);
                         "Verify and enable"
                     }
@@ -314,7 +317,7 @@ mod tests {
         let mut dialog = app.pair(None).unwrap();
         dialog.input = Zeroizing::new("invalid".to_owned());
         app.auth.dialog = Some(dialog);
-        let screen = rect(0., 0., 910., 648.);
+        let screen = Rect::from_min_size(Pos2::ZERO, MIN_SIZE);
         let draw = |app: &mut App, events| {
             let input = RawInput {
                 screen_rect: Some(screen),

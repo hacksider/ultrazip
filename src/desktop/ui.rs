@@ -1,5 +1,5 @@
 use eframe::egui::{self, *};
-use egui_phosphor::{Variant, regular as glyph};
+use egui_phosphor::Variant;
 
 pub const INK: Color32 = Color32::from_rgb(29, 34, 56);
 pub const SOFT: Color32 = Color32::from_rgb(100, 110, 134);
@@ -60,13 +60,15 @@ pub fn setup(ctx: &Context) {
         s.visuals.widgets.hovered.bg_stroke = Stroke::new(1_f32, PURPLE);
         s.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, EDGE);
         s.visuals.widgets.noninteractive.fg_stroke.color = SOFT;
-        s.visuals.widgets.inactive.corner_radius = 8.into();
-        s.visuals.widgets.hovered.corner_radius = 8.into();
-        s.visuals.widgets.active.corner_radius = 8.into();
+        s.visuals.widgets.inactive.corner_radius = 4.into();
+        s.visuals.widgets.hovered.corner_radius = 4.into();
+        s.visuals.widgets.active.corner_radius = 4.into();
         s.text_styles
-            .insert(TextStyle::Button, FontId::proportional(15.));
+            .insert(TextStyle::Button, FontId::proportional(13.));
         s.text_styles
-            .insert(TextStyle::Body, FontId::proportional(15.));
+            .insert(TextStyle::Body, FontId::proportional(13.));
+        s.spacing.item_spacing = vec2(6., 3.);
+        s.spacing.button_padding = vec2(7., 3.);
         s.spacing.scroll = egui::style::ScrollStyle::floating();
     });
 }
@@ -95,11 +97,18 @@ pub fn line(ui: &Ui, x: f32, y: f32, w: f32) {
     ui.painter().hline(x..=x + w, y, Stroke::new(1_f32, EDGE));
 }
 
-pub fn panel(ui: &Ui, r: Rect) {
-    ui.painter()
-        .rect_filled(r.translate(vec2(0., 2.)), 16, Color32::from_black_alpha(5));
-    ui.painter()
-        .rect(r, 16, WHITE, Stroke::new(1_f32, EDGE), StrokeKind::Inside);
+pub fn divider(ui: &Ui, x: f32, y: f32, h: f32) {
+    ui.painter().vline(x, y..=y + h, Stroke::new(1_f32, EDGE));
+}
+
+pub fn clipped(ui: &Ui, r: Rect, text: &str, color: Color32) {
+    ui.painter().with_clip_rect(r).text(
+        r.left_center(),
+        Align2::LEFT_CENTER,
+        text,
+        FontId::proportional(13.),
+        color,
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -150,11 +159,11 @@ pub fn button(ui: &mut Ui, r: Rect, icon: &str, title: &str, tone: Tone) -> Resp
             Stroke::NONE,
         ),
     };
-    ui.painter().rect(r, 9, bg, stroke, StrokeKind::Inside);
-    let font = bold(if r.height() >= 44. { 16. } else { 14. });
+    ui.painter().rect(r, 4, bg, stroke, StrokeKind::Inside);
+    let font = bold(13.);
     let text = ui.painter().layout_no_wrap(title.into(), font, fg);
     let gap = if !icon.is_empty() && !title.is_empty() {
-        26.
+        21.
     } else {
         0.
     };
@@ -166,12 +175,12 @@ pub fn button(ui: &mut Ui, r: Rect, icon: &str, title: &str, tone: Tone) -> Resp
                 if title.is_empty() {
                     r.center().x
                 } else {
-                    left + 9.
+                    left + 8.
                 },
                 r.center().y,
             ),
             icon,
-            19.,
+            17.,
             fg,
         );
     }
@@ -195,22 +204,22 @@ pub fn field(
     let focus = ui.memory(|m| m.has_focus(Id::new(id)));
     ui.painter().rect(
         r,
-        9,
+        4,
         WHITE,
         Stroke::new(1_f32, if focus { PURPLE } else { EDGE }),
         StrokeKind::Inside,
     );
-    let mut input = r.shrink2(vec2(12., 2.));
+    let mut input = r.shrink2(vec2(8., 2.));
     if !icon.is_empty() {
-        symbol(ui, pos2(r.left() + 20., r.center().y), icon, 18., SOFT);
-        input.min.x += 24.;
+        symbol(ui, pos2(r.left() + 15., r.center().y), icon, 16., SOFT);
+        input.min.x += 19.;
     }
     if matches!(id, "password" | "destination") {
-        input.max.x -= 30.;
+        input.max.x -= 24.;
     }
     // Keep the actual file name and suffix visible in a long save path.
     if id == "destination" && !focus && !value.is_empty() {
-        let font = FontId::proportional(14.5);
+        let font = FontId::proportional(13.);
         let text = ui
             .painter()
             .layout_no_wrap(value.clone(), font.clone(), INK);
@@ -236,7 +245,7 @@ pub fn field(
         TextEdit::singleline(value)
             .id(Id::new(id))
             .frame(false)
-            .font(FontId::proportional(14.5))
+            .font(FontId::proportional(13.))
             .hint_text(hint)
             .password(secret)
             .margin(0.)
@@ -246,131 +255,41 @@ pub fn field(
 }
 
 pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, r: Rect, value: &mut T, choices: &[(T, &str)]) {
-    ui.painter().rect_filled(r, 9, BG);
-    let w = (r.width() - 6.) / choices.len() as f32;
+    ui.painter()
+        .rect(r, 4, WHITE, Stroke::new(1_f32, EDGE), StrokeKind::Inside);
+    let w = (r.width() - 4.) / choices.len() as f32;
     for (i, (option, name)) in choices.iter().enumerate() {
         let b = rect(
-            r.left() + 3. + i as f32 * w,
-            r.top() + 3.,
+            r.left() + 2. + i as f32 * w,
+            r.top() + 2.,
             w,
-            r.height() - 6.,
+            r.height() - 4.,
         );
         let response = ui
             .interact(b, ui.auto_id_with(("seg", name)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| {
+            WidgetInfo::selected(
+                WidgetType::SelectableLabel,
+                ui.is_enabled(),
+                *value == *option,
+                *name,
+            )
+        });
         if response.clicked() {
             *value = *option;
         }
         let active = *value == *option;
         if active || response.hovered() {
-            ui.painter().rect(
-                b,
-                7,
-                WHITE,
-                Stroke::new(1_f32, if active { EDGE } else { BG }),
-                StrokeKind::Inside,
-            );
+            ui.painter()
+                .rect_filled(b, 3, if active { LILAC } else { BG });
         }
         center(
             ui,
             b.center(),
             name,
-            bold(13.5),
+            bold(13.),
             if active { PURPLE } else { SOFT },
         );
     }
-}
-
-// Draw the empty-state illustration directly at the current display scale.
-pub fn folder_art(ui: &Ui, c: Pos2, opening: bool) {
-    let p = ui.painter();
-    let point = |x, y| c + vec2(x, y);
-    let poly = |pts: &[(f32, f32)], color| {
-        p.add(Shape::convex_polygon(
-            pts.iter().map(|&(x, y)| point(x, y)).collect(),
-            color,
-            Stroke::NONE,
-        ));
-    };
-    p.circle_filled(c, 71., Color32::from_rgb(239, 236, 255));
-    p.add(epaint::EllipseShape::filled(
-        point(0., 48.),
-        vec2(64., 6.),
-        Color32::from_rgb(220, 214, 249),
-    ));
-    let back = Color32::from_rgb(91, 65, 206);
-    p.rect_filled(
-        Rect::from_two_pos(point(-55., -25.), point(55., 45.)),
-        9,
-        back,
-    );
-    p.rect_filled(
-        Rect::from_two_pos(point(-55., -36.), point(-8., -10.)),
-        8,
-        back,
-    );
-    poly(
-        &[(-21., -36.), (-11., -36.), (6., -21.), (-21., -21.)],
-        back,
-    );
-    poly(
-        &[(-34., -30.), (28., -50.), (43., 8.), (-14., 20.)],
-        Color32::from_rgb(188, 177, 255),
-    );
-    p.rect(
-        Rect::from_two_pos(point(-29., -46.), point(32., 24.)),
-        6,
-        WHITE,
-        Stroke::new(1_f32, EDGE),
-        StrokeKind::Inside,
-    );
-    for i in 0..3 {
-        let y = -35. + i as f32 * 8.;
-        p.line_segment(
-            [point(-18., y), point(if i == 2 { 4. } else { 20. }, y)],
-            Stroke::new(3.5_f32, Color32::from_rgb(211, 207, 247)),
-        );
-    }
-    let front = Color32::from_rgb(124, 98, 247);
-    poly(
-        &[
-            (-58., -8.),
-            (58., -8.),
-            (53., 41.),
-            (47., 46.),
-            (-47., 46.),
-            (-53., 41.),
-        ],
-        front,
-    );
-    p.rect_filled(
-        Rect::from_two_pos(point(-58., -12.), point(58., 6.)),
-        6,
-        front,
-    );
-    symbol(
-        ui,
-        point(0., 17.),
-        if opening {
-            glyph::DOWNLOAD_SIMPLE
-        } else {
-            glyph::UPLOAD_SIMPLE
-        },
-        32.,
-        WHITE,
-    );
-    for (x, y, size, color) in [
-        (-74., -26., 7., PURPLE),
-        (65., -40., 9., Color32::from_rgb(245, 166, 55)),
-        (78., 13., 5., PURPLE),
-    ] {
-        for (dx, dy) in [(0., size), (size, 0.)] {
-            p.line_segment(
-                [point(x - dx, y - dy), point(x + dx, y + dy)],
-                Stroke::new(2.6_f32, color),
-            );
-        }
-    }
-    p.circle_filled(point(-69., 24.), 3., Color32::from_rgb(244, 172, 68));
-    p.circle_filled(point(42., -59.), 3., Color32::from_rgb(162, 149, 246));
 }

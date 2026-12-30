@@ -1,4 +1,4 @@
-# UltraZip 0.9.0
+# UltraZip 0.9.1
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -38,12 +38,14 @@ The installer registers the [infinity droplet](assets/ultrazip.png) as the [Wind
 
 Download the **-guide.betlog** sample from the release, then double-click it or drop it on UltraZip. Select **Test** to verify it or **Extract all** to read the guides and browse the logo, screenshots and benchmark CSVs. The sample needs no password.
 
+The compact window opens at 820 × 488 and resizes down to 704 × 400. The toolbar changes with **Create** and **Extract**. Resize the window to see more files while the output path and action button stay below the list.
+
 <a href="docs/create.png"><img src="docs/create.png" width="49%" alt="UltraZip Create with BETLOG selected and the infinity droplet beside it"></a>
 <a href="docs/extract.png"><img src="docs/extract.png" width="49%" alt="UltraZip showing the folders and files in a BETLOG backup"></a>
 
 - **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt ZIP, RAR, 7z or BETLOG.
 - **Extract** — Drop an archive onto the window or press **Ctrl+O**. For encrypted names, enter the password and press Enter. For encrypted contents, enter the password before testing or extracting.
-- **Choose files** — Filter the list and check files or folders to extract only those entries. With nothing checked, **Extract all** restores the whole archive. Filtering alone never changes the selection.
+- **Choose files** — Click a row or its checkbox to select a file or folder. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the whole archive. Filtering alone never changes the selection.
 - **Test** decodes and checks the archive without creating output files. **Show folder** opens the destination after a successful operation.
 - **Track progress** in the bottom bar, or use **Cancel** to stop a running job. The droplet marks .betlog files in both views. A small lock on the droplet means that entry is encrypted inside the open archive.
 

@@ -21,6 +21,9 @@ use ui::*;
 use ultrazip::{Action, Device, Entry, Format, Job, Level, MIB, Progress, Report};
 use zeroize::{Zeroize, Zeroizing};
 
+const DEFAULT_SIZE: Vec2 = vec2(820., 488.);
+const MIN_SIZE: Vec2 = vec2(704., 400.);
+
 fn main() -> eframe::Result {
     let icon = IconData {
         rgba: icon::pixels(),
@@ -29,8 +32,8 @@ fn main() -> eframe::Result {
     };
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_inner_size([1060., 700.])
-            .with_min_inner_size([910., 648.])
+            .with_inner_size(DEFAULT_SIZE)
+            .with_min_inner_size(MIN_SIZE)
             .with_icon(Arc::new(icon)),
         centered: true,
         ..Default::default()

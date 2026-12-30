@@ -1,5 +1,9 @@
 use super::*;
 
+const TOOLBAR: f32 = 44.;
+const STATUS: f32 = 32.;
+const ROW: f32 = 24.;
+
 fn betlog_file(title: &str, icon: &str) -> bool {
     icon != glyph::FOLDER
         && Path::new(title)
@@ -24,12 +28,12 @@ impl App {
         let modal = Modal::new(Id::new("confirm-create"))
             .frame(
                 Frame::window(&ctx.style())
-                    .inner_margin(24)
-                    .corner_radius(14),
+                    .inner_margin(16)
+                    .corner_radius(6),
             )
             .show(ctx, |ui| {
                 ui.set_width(344.);
-                ui.label(RichText::new("Confirm password").font(bold(19.)));
+                ui.label(RichText::new("Confirm password").font(bold(16.)));
                 ui.add_space(6.);
                 ui.label(
                     if matches!(
@@ -41,8 +45,8 @@ impl App {
                         "ZIP encrypts file contents. Names remain visible."
                     },
                 );
-                ui.add_space(14.);
-                let (area, _) = ui.allocate_exact_size(vec2(344., 40.), Sense::hover());
+                ui.add_space(8.);
+                let (area, _) = ui.allocate_exact_size(vec2(344., 30.), Sense::hover());
                 let edit = field(
                     ui,
                     "confirm-password",
@@ -58,11 +62,11 @@ impl App {
                 if self.mismatch {
                     ui.colored_label(RED, "Passwords do not match.");
                 }
-                ui.add_space(14.);
-                let (buttons, _) = ui.allocate_exact_size(vec2(344., 40.), Sense::hover());
+                ui.add_space(8.);
+                let (buttons, _) = ui.allocate_exact_size(vec2(344., 30.), Sense::hover());
                 cancel = button(
                     ui,
-                    rect(buttons.left(), buttons.top(), 116., 40.),
+                    rect(buttons.left(), buttons.top(), 116., 30.),
                     "",
                     "Cancel",
                     Tone::Border,
@@ -70,7 +74,7 @@ impl App {
                 .clicked();
                 submit = button(
                     ui,
-                    rect(buttons.left() + 128., buttons.top(), 216., 40.),
+                    rect(buttons.left() + 128., buttons.top(), 216., 30.),
                     glyph::LOCK,
                     "Create encrypted",
                     Tone::Primary,
@@ -92,13 +96,52 @@ impl App {
     }
 
     pub(super) fn workspace(&mut self, ui: &mut Ui, full: Rect) {
-        let w = full.width();
-        let h = full.height();
         let ctx = ui.ctx().clone();
-        ui.painter().rect_filled(rect(0., 0., w, 78.), 0, WHITE);
-        line(ui, 0., 78., w);
-        self.draw_logo(ui, rect(25., 13., 52., 52.));
-        label(ui, pos2(83., 38.), "UltraZip", bold(25.), INK);
+        self.toolbar(ui, &ctx, full.width());
+        let betlog = if self.extracting {
+            self.archive
+                .as_deref()
+                .and_then(|p| Format::from_path(p).ok())
+                == Some(Format::Betlog)
+        } else {
+            self.format() == Format::Betlog
+        };
+        // Keep the commands and output path fixed while the list takes all extra space.
+        let settings_height = if betlog && !self.extracting {
+            118.
+        } else {
+            82.
+        };
+        let options = rect(
+            0.,
+            full.bottom() - STATUS - settings_height,
+            full.width(),
+            settings_height,
+        );
+        let body = rect(0., TOOLBAR, full.width(), options.top() - TOOLBAR);
+        ui.painter().rect_filled(body, 0, WHITE);
+        line(ui, 0., body.top(), body.width());
+        let hover = ui.input(|i| !i.raw.hovered_files.is_empty());
+        let empty = if self.extracting {
+            self.archive.is_none()
+        } else {
+            self.sources.is_empty()
+        };
+        if empty || hover {
+            self.drop_area(ui, &ctx, body, hover);
+        } else if self.extracting {
+            self.archive_panel(ui, &ctx, body);
+        } else {
+            self.file_list(ui, body);
+        }
+        line(ui, 0., options.top(), full.width());
+        self.settings(ui, &ctx, options, betlog);
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui, ctx: &Context, width: f32) {
+        ui.painter()
+            .rect_filled(rect(0., 0., width, TOOLBAR), 0, WHITE);
+        self.draw_logo(ui, rect(9., 8., 28., 28.));
         for (i, (icon, title)) in [
             (glyph::FILE_PLUS, "Create"),
             (glyph::FOLDER_OPEN, "Extract"),
@@ -107,10 +150,10 @@ impl App {
         .enumerate()
         {
             let active = self.extracting == (i == 1);
-            let r = rect(w / 2. - 124. + i as f32 * 128., 18., 120., 42.);
+            let area = rect(44. + i as f32 * 88., 7., 86., 30.);
             if button(
                 ui,
-                r,
+                area,
                 icon,
                 title,
                 if active { Tone::Soft } else { Tone::Plain },
@@ -120,140 +163,50 @@ impl App {
                 self.switch(i == 1);
             }
         }
-        let tag = rect(w - 167., 22., 139., 34.);
-        ui.painter().rect_filled(tag, 17, BG);
-        symbol(ui, tag.left_center() + vec2(20., 0.), glyph::CPU, 18., SOFT);
-        label(
-            ui,
-            tag.left_center() + vec2(36., 0.),
-            format!("{} threads", ultrazip::threads()),
-            bold(13.5),
-            SOFT,
-        );
-        ui.painter()
-            .circle_filled(tag.right_center() - vec2(15., 0.), 3.5, GREEN);
-        ui.interact(tag, Id::new("hardware"), Sense::hover())
-            .on_hover_text(format!(
-                "Logical CPU threads available to UltraZip\nCUDA for LZ4 and BETLOG: {}",
-                self.gpu.as_deref().unwrap_or("unavailable")
-            ));
-        let right_w = (w * 0.35).clamp(340., 406.);
-        let right = rect(w - right_w - 28., 104., right_w, h - 184.);
-        let left = rect(28., 104., right.left() - 48., right.height());
-        panel(ui, left);
-        panel(ui, right);
-        self.source_panel(ui, &ctx, left);
-        self.settings(ui, &ctx, right);
-    }
-
-    fn source_panel(&mut self, ui: &mut Ui, ctx: &Context, r: Rect) {
-        let x = r.left() + 22.;
-        let y = r.top() + 36.;
-        label(
-            ui,
-            pos2(x, y),
-            if self.extracting {
-                "Archive contents"
-            } else {
-                "Files to archive"
-            },
-            bold(19.),
-            INK,
-        );
-        if !self.extracting
-            && button(
-                ui,
-                rect(r.right() - 245., y - 18., 106., 36.),
-                glyph::FOLDER_PLUS,
-                "Folder",
-                Tone::Border,
-            )
-            .clicked()
-            && let Some(path) = rfd::FileDialog::new().pick_folder()
-        {
-            self.add(vec![path]);
-        }
-        let width = if self.extracting { 151. } else { 108. };
-        let (icon, title) = if self.extracting {
-            (glyph::FOLDER_OPEN, "Open archive")
-        } else {
-            (glyph::PLUS, "Add files")
+        divider(ui, 228., 10., 24.);
+        let mut x = 238.;
+        let mut tool = |ui: &mut Ui, w, icon: &str, title: &str| {
+            let response = button(ui, rect(x, 7., w, 30.), icon, title, Tone::Plain);
+            x += w + 2.;
+            response
         };
-        if button(
-            ui,
-            rect(r.right() - 22. - width, y - 18., width, 36.),
-            icon,
-            title,
-            Tone::Soft,
-        )
-        .clicked()
-        {
-            self.pick(ctx);
+        if self.extracting {
+            if tool(ui, 122., glyph::FOLDER_OPEN, "Open archive")
+                .on_hover_text("Open archive (Ctrl+O)")
+                .clicked()
+            {
+                self.pick(ctx);
+            }
+            if self.archive.is_some() {
+                if tool(ui, 66., glyph::SHIELD_CHECK, "Test").clicked() {
+                    self.start(ctx, Action::Test);
+                }
+                if tool(ui, 32., glyph::ARROWS_CLOCKWISE, "")
+                    .on_hover_text("Read contents again")
+                    .clicked()
+                {
+                    self.start(ctx, Action::List);
+                }
+                if !self.selected.is_empty() && tool(ui, 88., glyph::X, "Deselect").clicked() {
+                    self.selected.clear();
+                }
+            }
+        } else {
+            if tool(ui, 92., glyph::PLUS, "Add files").clicked() {
+                self.pick(ctx);
+            }
+            if tool(ui, 103., glyph::FOLDER_PLUS, "Add folder").clicked()
+                && let Some(path) = rfd::FileDialog::new().pick_folder()
+            {
+                self.add(vec![path]);
+            }
         }
-        let body = rect(x, r.top() + 73., r.width() - 44., r.height() - 132.);
-        let hover = ui.input(|i| !i.raw.hovered_files.is_empty());
-        let empty = if self.extracting {
-            self.archive.is_none()
+        let can_clear = if self.extracting {
+            self.archive.is_some()
         } else {
-            self.sources.is_empty()
+            !self.sources.is_empty()
         };
-        if empty || hover {
-            self.drop_area(ui, ctx, body, hover);
-        } else if self.extracting {
-            self.archive_panel(ui, ctx, body);
-        } else {
-            self.file_list(ui, body);
-        }
-        let n = if self.extracting {
-            self.contents.len()
-        } else {
-            self.sources.len()
-        };
-        let description = if self.extracting && !self.selected.is_empty() {
-            format!("{} selected", self.selected.len())
-        } else if self.extracting && self.loaded {
-            format!(
-                "{} entries   ·   {}",
-                n,
-                human(self.contents.iter().filter_map(|e| e.size).sum())
-            )
-        } else if n == 1 {
-            "1 item".into()
-        } else {
-            format!("{n} items")
-        };
-        let bottom = r.bottom() - 30.;
-        if self.extracting
-            && !self.selected.is_empty()
-            && button(
-                ui,
-                rect(r.right() - 222., bottom - 15., 105., 30.),
-                glyph::X,
-                "Deselect",
-                Tone::Plain,
-            )
-            .clicked()
-        {
-            self.selected.clear();
-        }
-        symbol(ui, pos2(x + 9., bottom), glyph::STACK, 18., SOFT);
-        label(
-            ui,
-            pos2(x + 25., bottom),
-            description,
-            FontId::proportional(13.5),
-            SOFT,
-        );
-        if !empty
-            && button(
-                ui,
-                rect(r.right() - 115., bottom - 15., 96., 30.),
-                glyph::TRASH,
-                "Clear",
-                Tone::Plain,
-            )
-            .clicked()
-        {
+        if can_clear && tool(ui, 70., glyph::TRASH, "Clear").clicked() {
             self.reset_status();
             self.destination.clear();
             self.password.zeroize();
@@ -270,96 +223,146 @@ impl App {
                 self.sources.clear();
             }
         }
+        let description = if self.extracting && !self.selected.is_empty() {
+            format!("{} selected", self.selected.len())
+        } else if self.extracting && self.loaded {
+            format!(
+                "{} entries  ·  {}",
+                self.contents.len(),
+                human(self.contents.iter().filter_map(|e| e.size).sum())
+            )
+        } else if self.extracting {
+            String::new()
+        } else if self.sources.len() == 1 {
+            "1 item".into()
+        } else {
+            format!("{} items", self.sources.len())
+        };
+        let count = rect(x, 0., width - x - 12., TOOLBAR);
+        ui.painter().with_clip_rect(count).text(
+            count.right_center(),
+            Align2::RIGHT_CENTER,
+            description,
+            FontId::proportional(13.),
+            SOFT,
+        );
     }
 
     fn drop_area(&mut self, ui: &mut Ui, ctx: &Context, r: Rect, hover: bool) {
         let hit = ui
             .interact(r, Id::new("drop"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
-        let active = hover || hit.hovered();
-        ui.painter().rect_filled(
-            r,
-            12,
-            if active {
-                LILAC
-            } else {
-                Color32::from_rgb(250, 249, 255)
-            },
-        );
-        let color = if active {
-            PURPLE
-        } else {
-            Color32::from_rgb(196, 187, 243)
-        };
-        let mut path = Vec::new();
-        for (offset, from) in [
-            (r.left_top() + vec2(12., 12.), 180.),
-            (r.right_top() + vec2(-12., 12.), 270.),
-            (r.right_bottom() - vec2(12., 12.), 0.),
-            (r.left_bottom() + vec2(12., -12.), 90.),
-        ] {
-            for i in 0..=12 {
-                path.push(offset + Vec2::angled((from + 7.5 * i as f32).to_radians()) * 12.);
-            }
+        if hover {
+            ui.painter().rect(
+                r.shrink(4.),
+                4,
+                LILAC,
+                Stroke::new(1_f32, PURPLE),
+                StrokeKind::Inside,
+            );
         }
-        path.push(path[0]);
-        ui.painter().extend(Shape::dashed_line(
-            &path,
-            Stroke::new(1.4_f32, color),
-            6.,
-            5.,
-        ));
         let c = r.center();
-        folder_art(ui, c - vec2(0., 45.), self.extracting);
         let title = if hover {
-            "Release to add"
+            if self.extracting {
+                "Release to open"
+            } else {
+                "Release to add"
+            }
         } else if self.extracting {
             "Drop an archive here"
         } else {
             "Drop files or folders here"
         };
-        center(ui, c + vec2(0., 56.), title, bold(21.), INK);
-        center(
+        symbol(
             ui,
-            c + vec2(0., 87.),
-            "or click to browse your computer",
-            FontId::proportional(15.),
-            SOFT,
+            c - vec2(0., 20.),
+            if self.extracting {
+                glyph::FILE_ZIP
+            } else {
+                glyph::FOLDER_PLUS
+            },
+            36.,
+            PURPLE,
         );
+        center(ui, c + vec2(0., 12.), title, bold(15.), INK);
+        if !hover {
+            center(
+                ui,
+                c + vec2(0., 33.),
+                "or click to browse",
+                FontId::proportional(13.),
+                if hit.hovered() { PURPLE } else { SOFT },
+            );
+        }
         if hit.clicked() {
             self.pick(ctx);
         }
     }
 
-    fn file_list(&mut self, ui: &mut Ui, r: Rect) {
-        line(ui, r.left(), r.top(), r.width());
-        let mut remove = None;
-        let mut rows = ui.new_child(
-            UiBuilder::new()
-                .id_salt("sources")
-                .max_rect(r.shrink2(vec2(0., 4.))),
+    fn table_header(&self, ui: &Ui, r: Rect, split: f32) -> Rect {
+        let head = rect(r.left(), r.top(), r.width(), 26.);
+        ui.painter().rect_filled(head, 0, BG);
+        line(ui, head.left(), head.top(), head.width());
+        line(ui, head.left(), head.bottom(), head.width());
+        divider(ui, split, head.top() + 5., 16.);
+        label(
+            ui,
+            head.left_center() + vec2(if self.extracting { 56. } else { 34. }, 0.),
+            "Name",
+            bold(13.),
+            INK,
         );
-        ScrollArea::vertical().show_rows(&mut rows, 55., self.sources.len(), |ui, range| {
+        if self.extracting {
+            ui.painter().text(
+                head.right_center() - vec2(20., 0.),
+                Align2::RIGHT_CENTER,
+                "Size",
+                bold(13.),
+                INK,
+            );
+        } else {
+            label(
+                ui,
+                pos2(split + 10., head.center().y),
+                "Folder",
+                bold(13.),
+                INK,
+            );
+        }
+        Rect::from_min_max(head.left_bottom() + vec2(0., 1.), r.max)
+    }
+
+    fn file_list(&mut self, ui: &mut Ui, r: Rect) {
+        let split = (r.width() * 0.45).round();
+        let list = self.table_header(ui, r, split);
+        let mut remove = None;
+        let mut rows = ui.new_child(UiBuilder::new().id_salt("sources").max_rect(list));
+        rows.spacing_mut().item_spacing.y = 0.;
+        ScrollArea::vertical().show_rows(&mut rows, ROW, self.sources.len(), |ui, range| {
             for i in range {
-                let (row, _) = ui.allocate_exact_size(vec2(r.width() - 10., 55.), Sense::hover());
+                let (row, response) =
+                    ui.allocate_exact_size(vec2(list.width() - 10., ROW), Sense::hover());
                 let path = &self.sources[i];
                 let icon = if path.is_dir() {
                     glyph::FOLDER
                 } else {
                     glyph::FILE_TEXT
                 };
-                let sub = path.parent().unwrap_or(path).display().to_string();
-                self.row(
+                if response.hovered() {
+                    ui.painter().rect_filled(row, 0, BG);
+                }
+                response.on_hover_text(path.display().to_string());
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                self.name_cell(ui, rect(10., row.top(), split - 18., ROW), icon, &name);
+                clipped(
                     ui,
-                    row,
-                    icon,
-                    &path.file_name().unwrap_or_default().to_string_lossy(),
-                    &sub,
-                    42.,
+                    rect(split + 10., row.top(), row.right() - split - 42., ROW),
+                    &path.parent().unwrap_or(path).display().to_string(),
+                    SOFT,
                 );
                 if button(
                     ui,
-                    rect(row.right() - 32., row.center().y - 16., 32., 32.),
+                    rect(row.right() - 26., row.top(), 24., ROW),
                     glyph::X,
                     "",
                     Tone::Plain,
@@ -378,113 +381,71 @@ impl App {
                 self.destination.clear();
             }
         }
-        line(ui, r.left(), r.bottom(), r.width());
     }
 
-    fn row(&self, ui: &Ui, row: Rect, icon: &str, title: &str, sub: &str, gap: f32) {
-        let left = row.left_center();
-        ui.painter().rect_filled(
-            Rect::from_center_size(left + vec2(18., 0.), vec2(36., 36.)),
-            9,
-            LILAC,
-        );
-        let center = left + vec2(18., 0.);
+    fn name_cell(&self, ui: &Ui, r: Rect, icon: &str, title: &str) {
+        let center = r.left_center() + vec2(9., 0.);
         if betlog_file(title, icon) {
-            self.draw_logo(ui, Rect::from_center_size(center, Vec2::splat(26.)));
+            self.draw_logo(ui, Rect::from_center_size(center, Vec2::splat(18.)));
             if icon == glyph::LOCK_KEY {
-                let badge = center + vec2(10., 9.);
-                ui.painter().circle_filled(badge, 8., WHITE);
-                symbol(ui, badge, glyph::LOCK_KEY, 13., PURPLE);
+                let badge = center + vec2(6., 4.);
+                ui.painter().circle_filled(badge, 6., WHITE);
+                symbol(ui, badge, glyph::LOCK_KEY, 11., PURPLE);
             }
         } else {
-            symbol(ui, center, icon, 20., PURPLE);
+            let color = if icon == glyph::FOLDER {
+                Color32::from_rgb(188, 121, 12)
+            } else if icon == glyph::LOCK_KEY {
+                PURPLE
+            } else {
+                SOFT
+            };
+            symbol(ui, center, icon, 17., color);
         }
-        let mut clip = row;
-        clip.max.x -= gap;
-        let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
-        painter.text(
-            left + vec2(47., if sub.is_empty() { 0. } else { -10. }),
-            Align2::LEFT_CENTER,
+        clipped(
+            ui,
+            Rect::from_min_max(r.min + vec2(24., 0.), r.max),
             title,
-            bold(14.5),
             INK,
         );
-        if !sub.is_empty() {
-            painter.text(
-                left + vec2(47., 11.),
-                Align2::LEFT_CENTER,
-                sub,
-                FontId::proportional(12.5),
-                SOFT,
-            );
-        }
-        ui.interact(
-            clip,
-            ui.auto_id_with(("entry", row.top().to_bits())),
-            Sense::hover(),
-        )
-        .on_hover_text(format!("{title}\n{sub}"));
     }
 
     fn archive_panel(&mut self, ui: &mut Ui, ctx: &Context, r: Rect) {
         let path = self.archive.as_ref().unwrap();
-        let row = rect(r.left(), r.top(), r.width(), 50.);
-        self.row(
+        let file = rect(10., r.top() + 5., r.width() - 248., 28.);
+        self.name_cell(
             ui,
-            row,
+            file,
             glyph::FILE_ZIP,
             &path.file_name().unwrap_or_default().to_string_lossy(),
-            &path.parent().unwrap_or(path).display().to_string(),
-            50.,
         );
-        if button(
-            ui,
-            rect(row.right() - 38., row.top() + 6., 38., 38.),
-            glyph::ARROWS_CLOCKWISE,
-            "",
-            Tone::Border,
-        )
-        .on_hover_text("Read contents again")
-        .clicked()
-        {
-            self.start(ctx, Action::List);
-        }
+        ui.interact(file, Id::new("archive-name"), Sense::hover())
+            .on_hover_text(path.display().to_string());
         if !self.loaded {
-            let c = r.center() + vec2(0., 15.);
+            let c = r.center() + vec2(0., 12.);
             let waiting = self.running.is_some();
-            symbol(
-                ui,
-                c - vec2(0., 48.),
-                if waiting {
-                    glyph::ARCHIVE
-                } else {
-                    glyph::LOCK_KEY
-                },
-                42.,
-                PURPLE,
-            );
             center(
                 ui,
-                c,
+                c - vec2(0., 24.),
                 if waiting {
                     "Reading archive…"
                 } else {
                     "Unable to read contents"
                 },
-                bold(18.),
+                bold(15.),
                 INK,
             );
             if !waiting {
                 center(
                     ui,
-                    c + vec2(0., 28.),
+                    c,
                     "If encrypted, enter the password and try again.",
-                    FontId::proportional(14.),
+                    FontId::proportional(13.),
                     SOFT,
                 );
                 if button(
                     ui,
-                    Rect::from_center_size(c + vec2(0., 78.), vec2(150., 38.)),
+                    Rect::from_center_size(c + vec2(0., 36.), vec2(112., 28.)),
                     glyph::ARROWS_CLOCKWISE,
                     "Try again",
                     Tone::Soft,
@@ -499,13 +460,15 @@ impl App {
         field(
             ui,
             "search",
-            rect(r.left(), r.top() + 61., r.width(), 37.),
+            rect(r.right() - 226., r.top() + 5., 216., 28.),
             &mut self.search,
             "Filter by file name",
             glyph::MAGNIFYING_GLASS,
             false,
         );
-        let list = Rect::from_min_max(r.min + vec2(0., 110.), r.max);
+        let table = Rect::from_min_max(r.min + vec2(0., 38.), r.max);
+        let split = r.right() - 118.;
+        let list = self.table_header(ui, table, split);
         let filter = self.search.to_lowercase();
         let filtered = (!filter.is_empty()).then(|| {
             self.contents
@@ -528,13 +491,15 @@ impl App {
             );
         }
         let mut rows = ui.new_child(UiBuilder::new().max_rect(list).id_salt("archive-list"));
+        rows.spacing_mut().item_spacing.y = 0.;
         let mut change = None;
-        ScrollArea::vertical().show_rows(&mut rows, 41., n, |ui, range| {
+        ScrollArea::vertical().show_rows(&mut rows, ROW, n, |ui, range| {
             for i in range {
                 let item = filtered
                     .as_ref()
                     .map_or_else(|| &self.contents[i], |v| v[i]);
-                let (row, _) = ui.allocate_exact_size(vec2(r.width() - 12., 41.), Sense::hover());
+                let (row, response) =
+                    ui.allocate_exact_size(vec2(list.width() - 10., ROW), Sense::hover());
                 let icon = if item.directory {
                     glyph::FOLDER
                 } else if item.encrypted {
@@ -553,29 +518,40 @@ impl App {
                     path = parent;
                 }
                 checked |= inherited;
+                if checked || response.hovered() {
+                    ui.painter()
+                        .rect_filled(row, 0, if checked { LILAC } else { BG });
+                }
+                // The whole name and size are a target, even with a small checkbox.
+                let clicked = !inherited
+                    && ui
+                        .interact(
+                            Rect::from_min_max(row.min + vec2(28., 0.), row.max),
+                            ui.auto_id_with(("entry", i)),
+                            Sense::click(),
+                        )
+                        .on_hover_text(&item.name)
+                        .clicked();
                 let area =
-                    Rect::from_center_size(row.left_center() + vec2(11., 0.), vec2(21., 24.));
+                    Rect::from_center_size(row.left_center() + vec2(17., 0.), vec2(22., ROW));
                 let mut cell = ui.new_child(UiBuilder::new().max_rect(area).id_salt(("select", i)));
                 if inherited {
                     cell.disable();
                 }
+                if clicked {
+                    checked = !checked;
+                }
                 if cell
                     .place(area, Checkbox::without_text(&mut checked))
                     .changed()
+                    || clicked
                 {
                     change = Some((item.name.clone(), checked));
                 }
-                self.row(
-                    ui,
-                    Rect::from_min_max(row.min + vec2(31., 0.), row.max),
-                    icon,
-                    &item.name,
-                    "",
-                    100.,
-                );
+                self.name_cell(ui, rect(32., row.top(), split - 40., ROW), icon, &item.name);
                 if !item.directory {
                     ui.painter().text(
-                        row.right_center(),
+                        row.right_center() - vec2(10., 0.),
                         Align2::RIGHT_CENTER,
                         item.size.map_or_else(|| "—".into(), human),
                         FontId::proportional(13.),
@@ -595,51 +571,71 @@ impl App {
         }
     }
 
-    fn settings(&mut self, ui: &mut Ui, ctx: &Context, r: Rect) {
-        let x = r.left() + 23.;
-        let w = r.width() - 46.;
-        let y = r.top();
-        let create = !self.extracting;
-        label(
-            ui,
-            pos2(x, y + 36.),
-            if create {
-                "Archive settings"
-            } else {
-                "Extraction settings"
-            },
-            bold(19.),
-            INK,
+    fn format_menu(&mut self, ui: &mut Ui, area: Rect) {
+        let f = self.format();
+        let betlog = f == Format::Betlog;
+        let mut choice = f;
+        let mut menu = ui.new_child(UiBuilder::new().max_rect(area));
+        menu.spacing_mut().interact_size.y = area.height();
+        menu.spacing_mut().button_padding = vec2(7., 3.);
+        let mut selected = egui::text::LayoutJob::default();
+        selected.append(
+            &f.suffix().to_uppercase(),
+            23.,
+            TextFormat::simple(TextStyle::Button.resolve(menu.style()), INK),
         );
-        let betlog = if create {
-            self.format() == Format::Betlog
+        let dropdown = egui::ComboBox::from_id_salt("format")
+            .width(area.width())
+            .height((area.top() - 22.).min(330.))
+            .selected_text(selected)
+            .show_ui(&mut menu, |ui| {
+                ui.set_min_width(166.);
+                ui.spacing_mut().interact_size.y = 22.;
+                for option in Format::ALL {
+                    let mut name = option.suffix().to_uppercase();
+                    if option.single() {
+                        name.push_str("  ·  Single file");
+                    }
+                    if option == Format::Betlog
+                        && let Some(logo) = &self.logo
+                    {
+                        let icon = Image::new((logo.id(), Vec2::splat(18.)));
+                        if ui
+                            .add(Button::selectable(choice == option, (icon, name)))
+                            .clicked()
+                        {
+                            choice = option;
+                        }
+                    } else {
+                        ui.selectable_value(&mut choice, option, name);
+                    }
+                }
+            });
+        let center = dropdown.response.rect.left_center() + vec2(16., 0.);
+        if betlog {
+            self.draw_logo(ui, Rect::from_center_size(center, Vec2::splat(18.)));
         } else {
-            self.archive
-                .as_deref()
-                .and_then(|p| Format::from_path(p).ok())
-                == Some(Format::Betlog)
-        };
-        let solid = if create {
-            self.solid
-        } else {
-            self.opened_solid
-        };
-        if betlog && solid {
+            symbol(ui, center, glyph::FILE_ZIP, 18., SOFT);
+        }
+        self.change_format(choice);
+    }
+
+    fn device_menu(&mut self, ui: &mut Ui, area: Rect, solid: bool) {
+        if solid {
             ui.painter().text(
-                pos2(x + w, y + 36.),
-                Align2::RIGHT_CENTER,
+                area.center(),
+                Align2::CENTER_CENTER,
                 "CPU · Solid",
                 bold(13.),
                 PURPLE,
             );
-        } else if betlog {
-            let mut menu =
-                ui.new_child(UiBuilder::new().max_rect(rect(x + w - 88., y + 21., 88., 30.)));
-            menu.spacing_mut().interact_size.y = 30.;
+        } else {
+            let mut menu = ui.new_child(UiBuilder::new().max_rect(area));
+            menu.spacing_mut().interact_size.y = area.height();
             egui::ComboBox::from_id_salt("betlog-device")
-                .width(88.)
+                .width(area.width())
                 .selected_text(match self.device {
-                    Device::Auto => "Auto",
+                    Device::Auto => "Automatic",
                     Device::Cpu => "CPU",
                     Device::Cuda => "CUDA",
                 })
@@ -653,92 +649,80 @@ impl App {
                     "Processing device · {} MiB memory window",
                     ultrazip::betlog_batch_mib()
                 ));
-        } else {
-            symbol(
-                ui,
-                pos2(r.right() - 33., y + 36.),
-                glyph::SLIDERS_HORIZONTAL,
-                20.,
-                SOFT,
-            );
         }
-        line(ui, x, y + 65., w);
-        let step = ((r.height() - 153.) / 4.).min(99.);
-        let mut top = y + 90.;
-        let f = self.format();
-        if create {
-            label(ui, pos2(x, top), "Format", bold(14.), INK);
-            let mut choice = f;
-            let mut menu = ui.new_child(UiBuilder::new().max_rect(rect(x, top + 17., w, 40.)));
-            menu.spacing_mut().interact_size.y = 40.;
-            menu.spacing_mut().button_padding = vec2(12., 5.);
-            let mut selected = egui::text::LayoutJob::default();
-            selected.append(
-                &f.suffix().to_uppercase(),
-                28.,
-                TextFormat::simple(TextStyle::Button.resolve(menu.style()), INK),
-            );
-            let dropdown = egui::ComboBox::from_id_salt("format")
-                .width(w)
-                .height(380.)
-                .selected_text(selected)
-                .show_ui(&mut menu, |ui| {
-                    ui.set_min_width(w - 16.);
-                    ui.spacing_mut().interact_size.y = 28.;
-                    for option in Format::ALL {
-                        let mut name = option.suffix().to_uppercase();
-                        if option.single() {
-                            name.push_str("  ·  Single file");
-                        }
-                        if option == Format::Betlog
-                            && let Some(logo) = &self.logo
-                        {
-                            let icon = Image::new((logo.id(), Vec2::splat(18.)));
-                            if ui
-                                .add(Button::selectable(choice == option, (icon, name)))
-                                .clicked()
-                            {
-                                choice = option;
-                            }
-                        } else {
-                            ui.selectable_value(&mut choice, option, name);
-                        }
-                    }
-                });
-            let center = dropdown.response.rect.left_center() + vec2(22., 0.);
-            if betlog {
-                self.draw_logo(ui, Rect::from_center_size(center, Vec2::splat(22.)));
+    }
+
+    fn authenticator_button(&mut self, ui: &mut Ui, area: Rect) {
+        let enabled = self.extracting || self.auth.enabled;
+        if button(
+            ui,
+            area,
+            glyph::LOCK_KEY,
+            if enabled {
+                "Authenticator on"
             } else {
-                symbol(ui, center, glyph::FILE_ZIP, 18., SOFT);
-            }
-            self.change_format(choice);
-            top += step;
-            if betlog && self.format() == Format::Betlog {
-                let toggle = ui.put(
-                    rect(x+w-107., top-12., 107., 24.),
-                    Checkbox::new(&mut self.solid, "Solid mode"),
-                ).on_hover_text("Use 4 MiB Zstandard groups on the CPU. Opening these archives requires UltraZip 0.6.0 or later.");
-                if toggle.changed() {
-                    self.device = Device::Auto;
-                    self.reset_status();
-                    if self.solid {
-                        self.status = "Solid archives require UltraZip 0.6.0 or later.".into();
-                    }
-                }
-            }
-            label(
-                ui,
-                pos2(x, top),
-                if f.lz4() {
-                    "Compression device"
-                } else {
-                    "Compression level"
-                },
-                bold(14.),
-                INK,
-            );
-            let group = rect(x, top + 17., w, 40.);
+                "Authenticator…"
+            },
+            if enabled { Tone::Soft } else { Tone::Border },
+        )
+        .on_hover_text("Manage the six-digit code and recovery key")
+        .clicked()
+        {
+            self.manage_authenticator();
+        }
+    }
+
+    fn password_field(&mut self, ui: &mut Ui, ctx: &Context, area: Rect, encrypted: bool) {
+        label(ui, area.left_center(), "Password", bold(13.), INK);
+        let area = Rect::from_min_max(area.min + vec2(66., 0.), area.max);
+        let response = field(
+            ui,
+            "password",
+            area,
+            &mut self.password,
+            if encrypted {
+                "Enter password"
+            } else {
+                "Optional"
+            },
+            glyph::LOCK_KEY,
+            !self.visible,
+        );
+        if response.changed() {
+            self.reset_status();
+        }
+        if button(
+            ui,
+            rect(area.right() - 27., area.top() + 1., 26., 26.),
+            if self.visible {
+                glyph::EYE_SLASH
+            } else {
+                glyph::EYE
+            },
+            "",
+            Tone::Plain,
+        )
+        .on_hover_text("Show or hide password")
+        .clicked()
+        {
+            self.visible = !self.visible;
+        }
+        if self.extracting && response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+            self.start(ctx, Action::List);
+        }
+    }
+
+    fn settings(&mut self, ui: &mut Ui, ctx: &Context, r: Rect, betlog: bool) {
+        let create = !self.extracting;
+        let y = r.top() + 9.;
+        let right = r.right() - 12.;
+        if create {
+            label(ui, pos2(12., y + 14.), "Format", bold(13.), INK);
+            self.format_menu(ui, rect(78., y, 126., 28.));
+            let f = self.format();
+            let group = rect(270., y, 194., 28.);
             if f.lz4() {
+                label(ui, pos2(220., y + 14.), "Device", bold(13.), INK);
                 segmented(
                     ui,
                     group,
@@ -752,16 +736,17 @@ impl App {
             } else if matches!(f, Format::Tar | Format::Cab) {
                 label(
                     ui,
-                    group.left_center(),
+                    pos2(220., y + 14.),
                     if f == Format::Tar {
-                        "TAR stores files without compression."
+                        "No compression"
                     } else {
-                        "CAB uses MSZIP compression."
+                        "MSZIP compression"
                     },
-                    FontId::proportional(14.),
+                    FontId::proportional(13.),
                     SOFT,
                 );
             } else {
+                label(ui, pos2(220., y + 14.), "Level", bold(13.), INK);
                 segmented(
                     ui,
                     group,
@@ -773,100 +758,67 @@ impl App {
                     ],
                 );
             }
-            top += step;
-        }
-        let encrypted = self.contents.iter().any(|entry| entry.encrypted);
-        let possible = !create || f.supports_password();
-        label(ui, pos2(x, top), "Password", bold(14.), INK);
-        let description = if !possible {
-            "Unavailable"
-        } else if !create && encrypted {
-            "Encrypted"
-        } else {
-            "Optional"
-        };
-        if cfg!(windows) && ((create && betlog) || (!create && self.auth.required.is_some())) {
-            let enabled = !create || self.auth.enabled;
-            if button(
-                ui,
-                rect(x + w - 161., top - 13., 161., 26.),
-                glyph::LOCK_KEY,
-                if enabled {
-                    "Authenticator on"
-                } else {
-                    "Authenticator…"
-                },
-                if enabled { Tone::Soft } else { Tone::Plain },
-            )
-            .on_hover_text("Manage the optional six-digit code and recovery key")
-            .clicked()
-            {
-                self.manage_authenticator();
+            if f.supports_password() {
+                self.password_field(ui, ctx, rect(480., y, right - 480., 28.), false);
+            } else {
+                label(
+                    ui,
+                    pos2(480., y + 14.),
+                    "Password unavailable",
+                    FontId::proportional(13.),
+                    SOFT,
+                );
+            }
+            if betlog && f == Format::Betlog {
+                let toggle = ui.put(rect(78., y+36., 126., 28.), Checkbox::new(&mut self.solid, "Solid mode"))
+                    .on_hover_text("Use 4 MiB Zstandard groups on the CPU. Opening these archives requires UltraZip 0.6.0 or later.");
+                if toggle.changed() {
+                    self.device = Device::Auto;
+                    self.reset_status();
+                    if self.solid {
+                        self.status = "Solid archives require UltraZip 0.6.0 or later.".into();
+                    }
+                }
+                label(ui, pos2(220., y + 50.), "Device", bold(13.), INK);
+                self.device_menu(ui, rect(270., y + 36., 194., 28.), self.solid);
+                if cfg!(windows) {
+                    self.authenticator_button(ui, rect(546., y + 36., 146., 28.));
+                }
             }
         } else {
-            ui.painter().text(
-                pos2(x + w, top),
-                Align2::RIGHT_CENTER,
-                description,
-                FontId::proportional(12.5),
-                SOFT,
-            );
-        }
-        if possible {
-            let area = rect(x, top + 17., w, 40.);
-            let response = field(
-                ui,
-                "password",
-                area,
-                &mut self.password,
-                if create {
-                    "Set a password"
+            let encrypted = self.contents.iter().any(|entry| entry.encrypted);
+            self.password_field(ui, ctx, rect(12., y, 312., 28.), encrypted);
+            if betlog {
+                label(ui, pos2(340., y + 14.), "Device", bold(13.), INK);
+                self.device_menu(ui, rect(390., y, 134., 28.), self.opened_solid);
+            }
+            if cfg!(windows) && self.auth.required.is_some() {
+                self.authenticator_button(ui, rect(right - 146., y, 146., 28.));
+            } else if !betlog {
+                let hint = if !self.selected.is_empty() {
+                    "Selected folders include all their files."
+                } else if encrypted {
+                    "A password is required for locked files."
                 } else {
-                    "Enter password"
-                },
-                glyph::LOCK_KEY,
-                !self.visible,
-            );
-            if response.changed() {
-                self.reset_status();
+                    "Check entries to extract only those files."
+                };
+                label(
+                    ui,
+                    pos2(342., y + 14.),
+                    hint,
+                    FontId::proportional(13.),
+                    SOFT,
+                );
             }
-            if button(
-                ui,
-                rect(area.right() - 36., area.top() + 4., 32., 32.),
-                if self.visible {
-                    glyph::EYE_SLASH
-                } else {
-                    glyph::EYE
-                },
-                "",
-                Tone::Plain,
-            )
-            .on_hover_text("Show or hide password")
-            .clicked()
-            {
-                self.visible = !self.visible;
-            }
-            if !create && response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                self.start(ctx, Action::List);
-            }
-        } else {
-            label(
-                ui,
-                pos2(x, top + 36.),
-                "Use ZIP, RAR, 7z or BETLOG.",
-                FontId::proportional(14.),
-                SOFT,
-            );
         }
-        top += step;
+        let area = rect(78., r.bottom() - 38., r.width() - 252., 28.);
         label(
             ui,
-            pos2(x, top),
+            pos2(12., area.center().y),
             if create { "Save as" } else { "Extract to" },
-            bold(14.),
+            bold(13.),
             INK,
         );
-        let area = rect(x, top + 17., w, 40.);
         let resp = field(
             ui,
             "destination",
@@ -888,7 +840,7 @@ impl App {
         }
         if button(
             ui,
-            rect(area.right() - 36., area.top() + 4., 32., 32.),
+            rect(area.right() - 27., area.top() + 1., 26., 26.),
             glyph::FOLDER_OPEN,
             "",
             Tone::Plain,
@@ -902,47 +854,7 @@ impl App {
         {
             self.browse();
         }
-        if !create {
-            top += step;
-            label(ui, pos2(x, top), "Archive tools", bold(14.), INK);
-            let half = (w - 10.) / 2.;
-            if button(
-                ui,
-                rect(x, top + 17., half, 40.),
-                glyph::ARROWS_CLOCKWISE,
-                "Read list",
-                Tone::Border,
-            )
-            .clicked()
-            {
-                self.start(ctx, Action::List);
-            }
-            if button(
-                ui,
-                rect(x + half + 10., top + 17., half, 40.),
-                glyph::SHIELD_CHECK,
-                "Test",
-                Tone::Border,
-            )
-            .clicked()
-            {
-                self.start(ctx, Action::Test);
-            }
-            let hint = if !self.selected.is_empty() {
-                "Selected folders include all their files."
-            } else if encrypted {
-                "A password is required for locked files."
-            } else {
-                "Check entries to extract only those files."
-            };
-            label(
-                ui,
-                pos2(x, top + 85.),
-                hint,
-                FontId::proportional(13.),
-                SOFT,
-            );
-        }
+
         let (icon, title, action) = if create {
             (glyph::PACKAGE, "Create archive", Action::Create)
         } else if !self.selected.is_empty() {
@@ -952,7 +864,7 @@ impl App {
         };
         if button(
             ui,
-            rect(x, r.bottom() - 71., w, 48.),
+            rect(r.right() - 164., r.bottom() - 39., 152., 30.),
             icon,
             title,
             Tone::Primary,
@@ -964,7 +876,10 @@ impl App {
     }
 
     pub(super) fn footer(&mut self, ui: &mut Ui, r: Rect) {
-        let y = r.bottom() - 39.;
+        let y = r.bottom() - STATUS / 2.;
+        ui.painter()
+            .rect_filled(rect(0., r.bottom() - STATUS, r.width(), STATUS), 0, WHITE);
+        line(ui, 0., r.bottom() - STATUS, r.width());
         if let Some(active) = &self.running {
             let (done, total) = active.progress.bytes();
             let fraction = if total > 0 {
@@ -977,9 +892,9 @@ impl App {
             } else {
                 action_name(active.action)
             };
-            label(ui, pos2(30., y), desc, bold(14.), PURPLE);
+            label(ui, pos2(12., y), desc, bold(13.), PURPLE);
             ui.place(
-                rect(195., y - 7., r.width() - 565., 14.),
+                rect(142., y - 5., r.width() - 465., 10.),
                 ProgressBar::new(fraction).animate(true).fill(PURPLE),
             );
             let seconds = active.start.elapsed().as_secs_f32();
@@ -995,15 +910,15 @@ impl App {
                 format!("{}   ·   {:.1} s", human(done), seconds)
             };
             ui.painter().text(
-                pos2(r.right() - 150., y),
+                pos2(r.right() - 108., y),
                 Align2::RIGHT_CENTER,
                 text,
-                FontId::proportional(14.),
+                FontId::proportional(13.),
                 SOFT,
             );
             if button(
                 ui,
-                rect(r.right() - 126., y - 17., 98., 34.),
+                rect(r.right() - 92., y - 13., 84., 26.),
                 glyph::X,
                 "Cancel",
                 Tone::Border,
@@ -1013,38 +928,44 @@ impl App {
                 active.progress.cancel();
             }
         } else if self.status.is_empty() {
-            symbol(ui, pos2(41., y), glyph::CHECK_CIRCLE, 19., GREEN);
-            label(ui, pos2(59., y), "Ready", FontId::proportional(14.), SOFT);
-            let hardware = self
-                .gpu
-                .as_ref()
-                .map(|gpu| {
-                    format!(
-                        "{}   {gpu}   ·   CUDA for LZ4 and BETLOG",
-                        glyph::GRAPHICS_CARD
-                    )
-                })
-                .unwrap_or_else(|| format!("{}   Multithreaded CPU", glyph::CPU));
-            ui.painter().text(
-                pos2(r.right() - 30., y),
+            symbol(ui, pos2(19., y), glyph::CHECK_CIRCLE, 16., GREEN);
+            label(ui, pos2(34., y), "Ready", FontId::proportional(13.), SOFT);
+            let gpu = self.gpu.as_deref().unwrap_or("CPU");
+            let hardware = rect(100., y - 14., r.width() - 112., 28.);
+            ui.painter().with_clip_rect(hardware).text(
+                hardware.right_center(),
                 Align2::RIGHT_CENTER,
-                format!("{hardware}      |      v{}", env!("CARGO_PKG_VERSION")),
-                FontId::proportional(13.5),
+                format!(
+                    "{} threads    ·    {gpu}    |    v{}",
+                    ultrazip::threads(),
+                    env!("CARGO_PKG_VERSION")
+                ),
+                FontId::proportional(12.5),
                 SOFT,
             );
+            ui.interact(hardware, Id::new("hardware"), Sense::hover())
+                .on_hover_text(format!(
+                    "Logical CPU threads available to UltraZip\nCUDA for LZ4 and BETLOG: {}",
+                    self.gpu.as_deref().unwrap_or("unavailable")
+                ));
         } else {
             let (icon, color) = if self.error {
                 (glyph::X_CIRCLE, RED)
             } else {
                 (glyph::CHECK_CIRCLE, GREEN)
             };
-            symbol(ui, pos2(41., y), icon, 20., color);
-            let status = rect(59., y - 19., r.width() - 240., 38.);
+            symbol(ui, pos2(19., y), icon, 16., color);
+            let status = rect(
+                34.,
+                y - 14.,
+                r.width() - if self.completed.is_some() { 176. } else { 46. },
+                28.,
+            );
             ui.painter().with_clip_rect(status).text(
                 status.left_center(),
                 Align2::LEFT_CENTER,
                 &self.status,
-                bold(14.),
+                bold(13.),
                 color,
             );
             ui.interact(status, Id::new("status"), Sense::hover())
@@ -1052,7 +973,7 @@ impl App {
             if let Some(folder) = &self.completed
                 && button(
                     ui,
-                    rect(r.right() - 161., y - 17., 133., 34.),
+                    rect(r.right() - 130., y - 13., 122., 26.),
                     glyph::FOLDER_OPEN,
                     "Show folder",
                     Tone::Border,
@@ -1069,6 +990,69 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn click(ctx: &Context, app: &mut App, pos: Pos2) {
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        for events in [
+            vec![],
+            vec![Event::PointerMoved(pos), button(true)],
+            vec![button(false)],
+        ] {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, MIN_SIZE)),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                    app.workspace(ui, ui.max_rect());
+                    app.footer(ui, ui.max_rect());
+                });
+            });
+        }
+    }
+
+    #[test]
+    fn compact_rows_target_the_correct_file_at_minimum_size() {
+        let ctx = Context::default();
+        ui::setup(&ctx);
+        let mut app = App {
+            format: Some(Format::Betlog),
+            sources: vec!["a.txt".into(), "b.txt".into(), "c.txt".into()],
+            ..Default::default()
+        };
+        click(&ctx, &mut app, pos2(MIN_SIZE.x - 24., 107.));
+        assert_eq!(
+            app.sources,
+            [PathBuf::from("a.txt"), PathBuf::from("c.txt")]
+        );
+        click(&ctx, &mut app, pos2(170., 22.));
+        assert!(app.extracting);
+        app.archive = Some("test.zip".into());
+        app.loaded = true;
+        app.contents = ["notes", "notes/book.txt", "image.png"]
+            .map(|name| Entry {
+                name: name.into(),
+                size: None,
+                directory: name == "notes",
+                encrypted: false,
+            })
+            .into();
+        click(&ctx, &mut app, pos2(100., 121.));
+        assert!(app.selected.contains("notes"));
+        click(&ctx, &mut app, pos2(100., 145.));
+        assert_eq!(app.selected.len(), 1);
+        app.search = "png".into();
+        click(&ctx, &mut app, pos2(17., 121.));
+        assert!(app.selected.contains("image.png") && app.selected.contains("notes"));
+        click(&ctx, &mut app, pos2(500., 22.));
+        assert!(app.selected.is_empty() && app.archive.is_some());
+    }
 
     #[test]
     fn droplet_identifies_betlog_files_in_all_lists() {
