@@ -257,6 +257,10 @@ impl App {
             self.password.zeroize();
             self.visible = false;
             if self.extracting {
+                #[cfg(windows)]
+                {
+                    self.drive = None;
+                }
                 self.archive = None;
                 self.session_password.zeroize();
                 self.protection = None;
@@ -527,10 +531,49 @@ impl App {
         {
             self.navigate(self.folder.parent());
         }
+        let mut reserved = 338.;
+        #[cfg(windows)]
+        if self
+            .archive
+            .as_deref()
+            .and_then(|p| Format::from_path(p).ok())
+            == Some(Format::Betlog)
+        {
+            reserved += 138.;
+            let (icon, title, hint) = if let Some(drive) = &self.drive {
+                (
+                    glyph::EJECT,
+                    format!("Eject {}:", drive.letter),
+                    "Unmount the read-only drive and forget its password",
+                )
+            } else {
+                (
+                    glyph::HARD_DRIVE,
+                    "Mount as drive".to_owned(),
+                    "Open the whole archive in Explorer as a read-only drive. Ejects after 15 minutes without drive activity.",
+                )
+            };
+            if button(
+                ui,
+                rect(r.right() - reserved + 5., r.top() + 5., 132., 28.),
+                icon,
+                &title,
+                Tone::Soft,
+            )
+            .on_hover_text(hint)
+            .clicked()
+            {
+                if self.drive.is_some() {
+                    self.eject(false);
+                } else {
+                    self.start(ctx, Action::Mount);
+                }
+            }
+        }
         let path = self.archive.as_ref().unwrap();
         let root = self.folder.path.is_empty();
         let left = if root { 10. } else { 46. };
-        let file = rect(left, r.top() + 5., r.width() - 338. - left, 28.);
+        let file = rect(left, r.top() + 5., r.width() - reserved - left, 28.);
         let archive = path.file_name().unwrap_or_default().to_string_lossy();
         let location = if root {
             archive.into_owned()
@@ -1298,10 +1341,26 @@ impl App {
                 (glyph::CHECK_CIRCLE, palette.success)
             };
             symbol(ui, pos2(19., y), icon, 16., color);
+            #[cfg(windows)]
+            if self.need_winfsp
+                && button(
+                    ui,
+                    rect(r.right() - 130., y - 13., 122., 26.),
+                    glyph::DOWNLOAD,
+                    "Get WinFsp",
+                    Tone::Border,
+                )
+                .clicked()
+            {
+                let _ = open::that("https://winfsp.dev/rel/");
+            }
+            let has_button = self.completed.is_some();
+            #[cfg(windows)]
+            let has_button = has_button || self.need_winfsp;
             let status = rect(
                 34.,
                 y - 14.,
-                r.width() - if self.completed.is_some() { 176. } else { 46. },
+                r.width() - if has_button { 176. } else { 46. },
                 28.,
             );
             ui.painter().with_clip_rect(status).text(
@@ -1318,7 +1377,13 @@ impl App {
                     ui,
                     rect(r.right() - 130., y - 13., 122., 26.),
                     glyph::FOLDER_OPEN,
-                    if self.extracted_items.is_empty() {
+                    if self
+                        .completed
+                        .as_deref()
+                        .is_some_and(|p| p.parent().is_none())
+                    {
+                        "Show drive"
+                    } else if self.extracted_items.is_empty() {
                         "Show folder"
                     } else {
                         "Show in folder"
@@ -1439,14 +1504,15 @@ mod tests {
         frame(&ctx, &mut app, vec![Event::Text("1 MB".into())]);
         assert_eq!(app.custom_size, "1 MB");
         click(&ctx, &mut app, create);
-        let (report, _) = app
+        let report = app
             .running
             .take()
             .unwrap()
             .result
             .recv_timeout(Duration::from_secs(15))
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .report();
         assert_eq!(report.volumes, [dir.path().join("notes.part1.rar")]);
         Job::new(Action::Test, report.volumes, None).run().unwrap();
         app.change_format(Format::Zip);

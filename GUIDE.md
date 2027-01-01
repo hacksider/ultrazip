@@ -32,6 +32,17 @@ UltraZip follows the Windows app mode and accent color. Change either in **Setti
 
 Dropping one recognized archive into an empty window opens it. To put an existing archive inside another one, use **Add files**. **Extract to** defaults to the folder containing the archive. UltraZip places the items in the current view directly in the destination, keeping the contents of any folders you extract.
 
+### Mount a BETLOG drive
+
+1. Install the [WinFsp runtime](https://winfsp.dev/rel/) once for this Windows PC. Windows may ask for administrator approval. You can still create, browse and extract archives without WinFsp.
+2. Open a **.betlog** in UltraZip and select **Mount as drive**. With the Explorer menu installed, you can also right-click a BETLOG and choose **UltraZip → Mount as drive**. Enter your password when prompted. If you enabled 2FA, confirm a current code for the mount.
+3. Explorer opens the next free drive letter. Play a video, skip ahead, open documents or copy individual files. The drive shows the entire archive, including items outside the current view. It’s read-only. Save any edits elsewhere.
+4. Keep UltraZip running. Click **Eject** beside the archive name when you’re done. Closing UltraZip, clearing the archive, opening a different archive or switching to Create also ejects the drive. After 15 minutes without drive activity, UltraZip ejects the drive when the app is idle.
+
+**While mounted**, programs running under your Windows account can read the unlocked files. Windows and other programs may cache data or create thumbnails. Background reads can keep the drive active. Eject before leaving your PC. Ejecting clears UltraZip’s drive cache and forgets the archive password.
+
+The Rust reader indexes record lengths at mount time. Large archives and slow drives can take longer to index. Both regular and Solid BETLOG files work without conversion. Only requested blocks and any blocks they reference are decoded and verified. A block may contain parts of several files. UltraZip keeps up to 8 MiB of decoded blocks in memory and creates no temporary extraction tree. Use **Test** to check every block in the archive.
+
 ### Drag to a folder
 
 - **From UltraZip to Explorer** — Drag the Create or Extract button onto a folder icon or empty space in an open File Explorer folder. Dragging a Create row compresses the whole input list. In Extract, drag a filename or icon. Dragging a checked item extracts the whole checked group. Dragging an unchecked item extracts just that entry. Press **Esc** to cancel the drag.
@@ -51,8 +62,9 @@ Leave **Add UltraZip to the File Explorer right-click menu** checked in Setup. R
 | **Add to "tests.betlog"**, **.zip**, **.rar** or **.7z** | Immediately compresses your selection beside the originals at Balanced settings without a password. A single folder supplies its name. Multiple files use their parent folder’s name. |
 | **Extract files…** | Opens a single archive to choose entries, supply credentials, test it or edit the destination. |
 | **Extract here** | Extracts the archive’s top-level items directly into the current folder. For protected archives, enter the password when prompted to continue extraction. |
+| **Mount as drive** | Opens one BETLOG as a read-only drive in Explorer. |
 
-The last two actions appear for one recognized archive. Start a split RAR with the first volume. UltraZip adds a number to an existing destination name to avoid overwriting it. Work runs in the desktop app with progress and cancellation. To disable these commands, run Setup again and clear the menu checkbox, or uninstall UltraZip.
+The extraction commands appear for one recognized archive. Start a split RAR with the first volume. UltraZip adds a number to an existing destination name to avoid overwriting it. Work runs in the desktop app with progress and cancellation. To disable these commands, run Setup again and clear the menu checkbox, or uninstall UltraZip.
 
 You can also select hundreds of files at once. When the names would exceed the Windows command-line limit, Explorer passes the selection through a temporary file handle. The desktop app reads the names in order and skips duplicates. Windows removes the temporary list when the handles close.
 
@@ -158,6 +170,10 @@ On Windows, ZIP and 7z check free memory before preparing several larger files a
 - CAB uses a fixed MSZIP setting and stores file paths only. Creation rejects empty folders, paths over 255 UTF-8 bytes, more than 65,533 files, and cabinets of 2 GiB or larger. Split cabinets and Quantum compression are unsupported.
 
 ## Build and verify
+
+For a Windows x64 desktop build, install [WinFsp](https://winfsp.dev/rel/) with **Developer** files. The build uses the headers in its standard installation directory or **WINFSP_INCLUDE**. The installed runtime loads only when you mount a drive. The standalone Rust reader and CPU-only CLI build without the SDK.
+
+Run **cargo test --release --locked --bin ultrazip-desktop live_drive -- --ignored --test-threads=1** to mount and verify temporary drives. To compare direct Rust reads with reads through Windows, run **cargo test --release --locked --bin ultrazip-desktop compare_reads -- --ignored --nocapture**. This reads a synthetic encrypted 128 MiB file six times each way and checks every byte. Setup and sequential reads are timed separately.
 
 The repository pins Rust 1.98.1. Windows builds require the MSVC C++ build tools and Windows SDK. The Windows binaries link the C runtime statically. Builds include the LZ4 CUDA kernels as PTX for compute capability 7.5 or later. A matching NVIDIA driver is required at runtime only for GPU processing. The compiler uses the checked-in PTX when the kernel source matches its recorded hash. To recompile it locally, set **ULTRAZIP_REBUILD_PTX=1** and put **nvcc** on PATH.
 

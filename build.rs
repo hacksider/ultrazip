@@ -62,6 +62,24 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/ultrazip.png");
     let icon = application_icon();
     if env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        if env::var_os("CARGO_FEATURE_DESKTOP").is_some() {
+            println!("cargo:rerun-if-env-changed=WINFSP_INCLUDE");
+            println!("cargo:rerun-if-changed=src/desktop/drive.cpp");
+            let include = env::var_os("WINFSP_INCLUDE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)\WinFsp\inc"));
+            assert!(
+                include.join("winfsp/winfsp.h").is_file(),
+                "Install WinFsp with Developer files or set WINFSP_INCLUDE to its inc directory"
+            );
+            cc::Build::new()
+                .cpp(true)
+                .flag_if_supported("/EHsc")
+                .std("c++17")
+                .include(include)
+                .file("src/desktop/drive.cpp")
+                .compile("betlog_drive");
+        }
         winresource::WindowsResource::new()
             .set_icon(icon.to_str().unwrap())
             .set("ProductName", "UltraZip")

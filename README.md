@@ -1,4 +1,4 @@
-# UltraZip 1.4.2
+# UltraZip 1.5.0
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -51,6 +51,7 @@ Download and run the file ending in **-setup.exe** from [Windows releases](https
 | --- | --- |
 | Share a folder | Drop it into **Create**, choose **ZIP**, then select **Create archive**. Password-protected ZIPs still show filenames. |
 | Extract a few files | Open the archive, drag a box around the files, then drag a selected filename into File Explorer. |
+| Play a video from a backup | Open a BETLOG and choose [**Mount as drive**](GUIDE.md#mount-a-betlog-drive). Browse or play files in Explorer without extracting the whole backup. Requires WinFsp. |
 | Split a large backup | Choose **RAR** and a part size. Keep the parts together and open the first one to extract. |
 | Check a download | Open the archive and select **Test** to check for damage without extracting files. |
 

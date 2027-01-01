@@ -55,6 +55,8 @@ fn check_commands() -> Result<()> {
     let document = temp.path().join("a & b.txt");
     let archive = temp.path().join("資料.TAR.GZ");
     let zip = temp.path().join("data.zip");
+    let betlog = temp.path().join("backup.betlog");
+    fs::write(&betlog, [])?;
     fs::create_dir(&folder)?;
     fs::create_dir(&named_folder)?;
     fs::write(&document, "data")?;
@@ -84,6 +86,7 @@ fn check_commands() -> Result<()> {
             (vec![document.as_path()], false),
             (vec![archive.as_path()], true),
             (vec![zip.as_path()], true),
+            (vec![betlog.as_path()], true),
             (vec![zip.as_path(), document.as_path()], false),
         ] {
             let items = selection(&paths)?;
@@ -132,10 +135,20 @@ fn check_commands() -> Result<()> {
             }
             assert_eq!(
                 visible.len(),
-                if can_extract { 7 } else { 5 },
+                if paths[0] == betlog {
+                    8
+                } else if can_extract {
+                    7
+                } else {
+                    5
+                },
                 "{paths:?} {visible:?}"
             );
             assert!(visible.contains(&"Add to archive…".to_owned()));
+            assert_eq!(
+                visible.contains(&"Mount as drive".to_owned()),
+                paths[0] == betlog
+            );
             if paths[0] == folder {
                 assert_eq!(visible[1], "Add to \"tests.betlog\"");
             }
@@ -143,7 +156,7 @@ fn check_commands() -> Result<()> {
                 assert_eq!(visible[0], "Extract here");
             }
             commands.Reset()?;
-            commands.Skip(2)?;
+            commands.Skip(3)?;
             let clone = commands.Clone()?;
             for iter in [&commands, &clone] {
                 let mut one = [None];

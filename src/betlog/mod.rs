@@ -2,6 +2,8 @@ mod codec;
 mod crypto;
 mod device;
 mod numbers;
+mod reader;
+pub use reader::BetlogReader;
 
 use super::*;
 use crate::lz4::BLOCK;

@@ -71,7 +71,7 @@ impl DropMenu {
         }
         let commands: Vec<_> = Command::ALL
             .into_iter()
-            .filter(|&command| selection.visible(command))
+            .filter(|&command| command != Command::Mount && selection.visible(command))
             .take((last - first) as usize + 1)
             .collect();
         // SAFETY: Explorer owns the parent and the assigned ID range. On

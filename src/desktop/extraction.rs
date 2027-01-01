@@ -136,6 +136,26 @@ impl App {
             return;
         };
         #[cfg(windows)]
+        if self
+            .drive
+            .as_ref()
+            .is_some_and(|drive| drive.root() == *folder)
+        {
+            // Pass Explorer the assigned drive letter directly. Canonicalizing
+            // a virtual root can produce a device path that the Shell ignores.
+            let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+            if let Err(e) = std::process::Command::new(PathBuf::from(windows).join("explorer.exe"))
+                .arg(folder)
+                .spawn()
+            {
+                self.fail(format!(
+                    "Mounted {} but could not open Explorer. {e}",
+                    folder.display()
+                ));
+            }
+            return;
+        }
+        #[cfg(windows)]
         if !self.extracted_items.is_empty() {
             let items = self.extracted_items.clone();
             let folder = folder.clone();

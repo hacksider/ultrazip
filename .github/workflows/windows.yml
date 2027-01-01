@@ -60,9 +60,20 @@ jobs:
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup -y --no-progress --version=6.4.3
           }
+      - name: Install WinFsp driver and SDK for the read-only drive test
+        shell: pwsh
+        run: |
+          $msi = Join-Path $env:RUNNER_TEMP "winfsp-2.2.26323.msi"
+          Invoke-WebRequest https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-2.2.26323.msi -OutFile $msi
+          if ((Get-FileHash $msi).Hash -ne '36ce01f9eedbbe6842b7fb4bedc79d7d4f71983e8aceb6877b46a07b331c7e19' -or (Get-AuthenticodeSignature $msi).Status -ne 'Valid') {
+            throw "Unexpected WinFsp installer"
+          }
+          $install = Start-Process msiexec.exe -ArgumentList ('/i "' + $msi + '" /qn /norestart ADDLOCAL=F.Main,F.User,F.Developer') -WindowStyle Hidden -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "WinFsp setup failed with $($install.ExitCode)" }
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --locked --release --all-targets -- -D warnings
       - run: cargo test --workspace --locked --release -- --test-threads=2
+      - run: cargo test --locked --release --bin ultrazip-desktop live_drive -- --ignored --nocapture --test-threads=1
       - name: Verify the packages, BETLOG guide, installation and removal
         run: python tools/package.py --installer --check-menu
       - id: packages

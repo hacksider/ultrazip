@@ -16,12 +16,14 @@ pub enum Command {
     Zip,
     Rar,
     Seven,
+    Mount,
 }
 
 impl Command {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::ExtractTo,
         Self::Extract,
+        Self::Mount,
         Self::Add,
         Self::Betlog,
         Self::Zip,
@@ -33,6 +35,7 @@ impl Command {
         match self {
             Self::ExtractTo => "--extract-to-folder",
             Self::Extract => "--extract",
+            Self::Mount => "--mount",
             Self::Add => "--add",
             Self::Betlog => "--add-betlog",
             Self::Zip => "--add-zip",
@@ -51,11 +54,16 @@ impl Command {
             Self::Zip => Some(Format::Zip),
             Self::Rar => Some(Format::Rar),
             Self::Seven => Some(Format::Seven),
-            Self::Extract | Self::ExtractTo => None,
+            Self::Extract | Self::ExtractTo | Self::Mount => None,
         }
     }
 
     pub fn visible(self, first: &Path, directory: bool, count: u32) -> bool {
+        if self == Self::Mount {
+            return count == 1
+                && !directory
+                && Format::from_path(first).ok() == Some(Format::Betlog);
+        }
         count > 0
             && (self.archive_format().is_some()
                 || (count == 1 && !directory && Format::from_path(first).is_ok()))
@@ -64,6 +72,7 @@ impl Command {
     pub fn title(self, first: &Path, directory: bool, multiple: bool) -> String {
         let text = match self {
             Self::Extract => return "Extract files…".into(),
+            Self::Mount => return "Mount as drive".into(),
             Self::ExtractTo => return "Extract here".into(),
             Self::Add => return "Add to archive…".into(),
             _ => {
@@ -274,7 +283,10 @@ mod tests {
             assert_eq!(Command::parse(OsStr::new(cmd.argument())), Some(cmd));
             for fmt in Format::ALL {
                 let file = PathBuf::from(format!("project.{}", fmt.suffix()));
-                assert!(cmd.visible(&file, false, 1));
+                assert_eq!(
+                    cmd.visible(&file, false, 1),
+                    cmd != Command::Mount || fmt == Format::Betlog
+                );
                 assert_eq!(cmd.visible(&file, true, 1), cmd.archive_format().is_some());
                 assert_eq!(cmd.visible(&file, false, 2), cmd.archive_format().is_some());
             }

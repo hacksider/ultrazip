@@ -116,6 +116,17 @@ fn isolated_windows_profile_round_trip() {
         auth::required(&root.join("solid.betlog")),
         Some(enrollment.id())
     );
+    for name in ["archive.betlog", "solid.betlog"] {
+        use ultrazip::{Action, BetlogReader, Job};
+        let mut job = Job::new(Action::Mount, vec![root.join(name)], None);
+        job.password.push_str("test-password");
+        assert!(BetlogReader::open(&job).is_err());
+        job.authenticator = Some(code().into());
+        let mounted = BetlogReader::open(&job).unwrap();
+        let mut buffer = [0; 7];
+        assert_eq!(mounted.read_at(0, 10, &mut buffer).unwrap(), 7);
+        assert_eq!(&buffer, b"payload");
+    }
     exec(
         &[
             "test",

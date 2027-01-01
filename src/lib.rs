@@ -9,7 +9,7 @@ mod lz4;
 mod rar;
 mod streams;
 
-pub use betlog::is_solid as is_solid_betlog;
+pub use betlog::{BetlogReader, is_solid as is_solid_betlog};
 pub use format::{Format, extracted_path};
 pub use lz4::cuda_device;
 pub use rar::parse_volume_size;
@@ -88,6 +88,8 @@ pub enum Action {
     List,
     Test,
     Extract,
+    /// A long-lived BETLOG session opened through BetlogReader::open.
+    Mount,
 }
 
 /// Inspect the reader's error even when it has additional archive or path
@@ -211,6 +213,10 @@ impl Job {
     }
 
     pub fn run(self) -> Result<Report> {
+        ensure!(
+            self.action != Action::Mount,
+            "Use BetlogReader::open for mounted access"
+        );
         ensure!(
             (1..=256).contains(&self.workers),
             "Choose 1 to 256 worker threads"

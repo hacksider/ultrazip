@@ -1,6 +1,74 @@
 use std::{fs, io::Write, path::Path};
 use tempfile::tempdir;
-use ultrazip::{Action, Device, Job, Level, MIB};
+use ultrazip::{Action, BetlogReader, Device, Job, Level, MIB};
+
+#[test]
+fn mounted_ranges_stop_at_file_boundaries_and_resolve_duplicates() {
+    let dir = tempdir().unwrap();
+    for solid in [false, true] {
+        let width = if solid { 4 * MIB } else { 65536 };
+        let archive = dir.path().join(format!("{solid}.betlog"));
+        let paths = ["first", "empty", "last"].map(|name| dir.path().join(name));
+        let mut raw: Vec<u8> = (0..width).map(|i| (i % 241) as u8).collect();
+        raw.extend_from_within(..);
+        raw.extend_from_slice(b"trailer");
+        fs::write(&paths[0], &raw[..13]).unwrap();
+        fs::write(&paths[1], []).unwrap();
+        fs::write(&paths[2], &raw[13..]).unwrap();
+        let mut create = Job::new(Action::Create, paths.into(), Some(archive.clone()));
+        create.solid = solid;
+        create.password.push_str("sample test passphrase");
+        create.run().unwrap();
+        assert!(BetlogReader::open(&work(Action::Mount, &archive, None, false)).is_err());
+        let job = work(Action::Mount, &archive, None, true);
+        let reader = BetlogReader::open(&job).unwrap();
+        let mut buf = [0u8; 61];
+        assert_eq!(
+            reader.read_at(2, (width - 18) as u64, &mut buf).unwrap(),
+            61
+        );
+        assert_eq!(buf, raw[width - 5..width + 56]);
+        assert_eq!(reader.read_at(0, 10, &mut buf).unwrap(), 3);
+        assert_eq!(buf[..3], raw[10..13]);
+        assert_eq!(reader.read_at(1, 0, &mut buf).unwrap(), 0);
+        assert_eq!(reader.read_at(2, u64::MAX, &mut buf).unwrap(), 0);
+        assert_eq!(
+            reader
+                .read_at(2, (2 * width - 13) as u64, &mut buf)
+                .unwrap(),
+            7
+        );
+        assert_eq!(&buf[..7], b"trailer");
+        assert!(reader.read_at(3, 0, &mut buf).is_err());
+    }
+}
+
+#[test]
+fn a_damaged_block_is_checked_only_on_access() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("input");
+    let archive = temp.path().join("test.betlog");
+    let mut data = vec![7; 65536];
+    data.extend([8; 65536]);
+    fs::write(&path, data).unwrap();
+    work(Action::Create, &path, Some(&archive), true)
+        .run()
+        .unwrap();
+    let mut bytes = fs::read(&archive).unwrap();
+    let start = 48 + u32::from_le_bytes(bytes[44..48].try_into().unwrap()) as usize;
+    bytes[start + 4] ^= 1;
+    fs::write(&archive, &bytes).unwrap();
+    let job = work(Action::Mount, &archive, None, true);
+    let reader = BetlogReader::open(&job).unwrap();
+    let mut buf = [0; 8];
+    assert_eq!(reader.read_at(0, 65536, &mut buf).unwrap(), 8);
+    assert_eq!(buf, [8; 8]);
+    assert!(reader.read_at(0, 0, &mut buf).is_err());
+    drop(reader);
+    bytes.pop();
+    fs::write(&archive, bytes).unwrap();
+    assert!(BetlogReader::open(&job).is_err());
+}
 
 fn work(kind: Action, source: &Path, target: Option<&Path>, encrypted: bool) -> Job {
     let mut job = Job::new(kind, vec![source.to_owned()], target.map(Path::to_owned));

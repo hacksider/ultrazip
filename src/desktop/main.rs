@@ -4,6 +4,8 @@ mod authenticator;
 #[cfg(windows)]
 mod defaults;
 mod drag;
+#[cfg(windows)]
+mod drive;
 mod extraction;
 mod folder;
 #[path = "../icon.rs"]
@@ -55,12 +57,29 @@ fn main() -> eframe::Result {
     )
 }
 
+enum Completed {
+    Archive(Report, Vec<PathBuf>),
+    #[cfg(windows)]
+    Mounted(drive::Drive, Vec<Entry>),
+}
+
+#[cfg(test)]
+impl Completed {
+    fn report(self) -> Report {
+        match self {
+            Self::Archive(report, _) => report,
+            #[cfg(windows)]
+            Self::Mounted(..) => panic!("Expected an archive operation"),
+        }
+    }
+}
+
 struct Running {
     action: Action,
     read_password: Zeroizing<String>,
     start: Instant,
     progress: Arc<Progress>,
-    result: Receiver<anyhow::Result<(Report, Vec<PathBuf>)>>,
+    result: Receiver<anyhow::Result<Completed>>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -83,6 +102,10 @@ impl Split {
 
 #[derive(Default)]
 struct App {
+    #[cfg(windows)]
+    drive: Option<drive::Drive>,
+    #[cfg(windows)]
+    need_winfsp: bool,
     #[cfg(windows)]
     accent: Option<theme::desktop::Accent>,
     #[cfg(windows)]
@@ -147,6 +170,7 @@ fn action_name(action: Action) -> &'static str {
     match action {
         Action::Create => "Creating archive",
         Action::List => "Reading contents",
+        Action::Mount => "Mounting drive",
         Action::Test => "Verifying archive",
         Action::Extract => "Extracting files",
     }
@@ -178,6 +202,10 @@ impl App {
     }
 
     fn reset_status(&mut self) {
+        #[cfg(windows)]
+        {
+            self.need_winfsp = false;
+        }
         self.status.clear();
         self.error = false;
         self.completed = None;
@@ -196,6 +224,10 @@ impl App {
             return;
         }
         self.reset_status();
+        #[cfg(windows)]
+        if self.drive.is_some() {
+            self.eject(false);
+        }
         self.extracting = extracting;
         self.password.zeroize();
         self.session_password.zeroize();
@@ -260,6 +292,14 @@ impl App {
     }
 
     fn load(&mut self, ctx: &Context, path: PathBuf) {
+        self.open_archive(ctx, path, Action::List);
+    }
+
+    fn open_archive(&mut self, ctx: &Context, path: PathBuf, action: Action) {
+        #[cfg(windows)]
+        {
+            self.drive = None;
+        }
         self.extract_when_listed = false;
         self.unlock = None;
         self.switch(true);
@@ -272,7 +312,7 @@ impl App {
         self.protection = self.auth.required.map(|_| Protection::Names);
         self.opened_solid = ultrazip::is_solid_betlog(&path);
         self.archive = Some(path);
-        self.start(ctx, Action::List);
+        self.start(ctx, action);
     }
 
     fn drop_paths(&mut self, ctx: &Context, paths: Vec<PathBuf>) {
@@ -476,10 +516,15 @@ impl App {
         });
         let scope = self.folder.path.clone();
         std::thread::spawn(move || {
-            let result = if action == Action::Extract {
-                extraction::run(job, &scope)
-            } else {
-                job.run().map(|report| (report, Vec::new()))
+            let result = match action {
+                #[cfg(windows)]
+                Action::Mount => drive::Drive::mount(&job)
+                    .map(|(host, entries)| Completed::Mounted(host, entries)),
+                Action::Extract => extraction::run(job, &scope)
+                    .map(|(report, items)| Completed::Archive(report, items)),
+                _ => job
+                    .run()
+                    .map(|report| Completed::Archive(report, Vec::new())),
             };
             let _ = tx.send(result);
             repaint.request_repaint();
@@ -487,6 +532,14 @@ impl App {
     }
 
     fn poll(&mut self, ctx: &Context) {
+        #[cfg(windows)]
+        if let Some(drive) = &self.drive {
+            if drive.idle() && !self.busy() {
+                self.eject(true);
+            } else {
+                ctx.request_repaint_after(Duration::from_secs(5));
+            }
+        }
         if let Some(rx) = &self.gpu_rx
             && let Ok(gpu) = rx.try_recv()
         {
@@ -510,7 +563,8 @@ impl App {
             }
             Err(_) => Err(anyhow::anyhow!("The archive engine stopped unexpectedly.")),
         };
-        let password = self.running.take().unwrap().read_password;
+        let finished = self.running.take().unwrap();
+        let password = finished.read_password;
         let supplied_password = !password.is_empty();
         let quick_extract = std::mem::take(&mut self.extract_when_listed);
         let requested = if quick_extract {
@@ -523,6 +577,10 @@ impl App {
         }
         match result {
             Err(e) => {
+                #[cfg(windows)]
+                {
+                    self.need_winfsp = e.is::<drive::MissingRuntime>();
+                }
                 if action == Action::List {
                     self.clear_listing();
                 }
@@ -530,7 +588,7 @@ impl App {
                     && !self.close_after_cancel
                     && ultrazip::is_password_error(&e)
                 {
-                    if action == Action::List {
+                    if matches!(action, Action::List | Action::Mount) {
                         self.protection.get_or_insert(Protection::Names);
                     }
                     self.ask_password(ctx, requested, supplied_password);
@@ -538,7 +596,28 @@ impl App {
                     self.fail(format!("{e:#}"));
                 }
             }
-            Ok((report, items)) => {
+            #[cfg(windows)]
+            Ok(Completed::Mounted(drive, entries)) => {
+                if finished.progress.cancelled() || self.close_after_cancel {
+                    self.status = "Mount cancelled.".into();
+                    return;
+                }
+                if entries.iter().any(|e| e.encrypted) {
+                    self.session_password = password;
+                }
+                self.update_listing(entries);
+                self.status = format!(
+                    "{}: mounted read-only  ·  Eject or close UltraZip to unmount",
+                    drive.letter
+                );
+                self.completed = Some(drive.root());
+                self.drive = Some(drive);
+                if !cfg!(test) {
+                    self.show_output();
+                }
+                ctx.request_repaint_after(Duration::from_secs(5));
+            }
+            Ok(Completed::Archive(report, items)) => {
                 if action == Action::List
                     && !supplied_password
                     && !self.close_after_cancel
@@ -567,6 +646,7 @@ impl App {
                     if report.cuda { "CPU + CUDA" } else { "CPU" }
                 );
                 self.status = match action {
+                    Action::Mount => unreachable!(),
                     Action::Create if !report.volumes.is_empty() => {
                         let count = report.volumes.len();
                         let unit = if count == 1 { "part" } else { "parts" };
@@ -723,13 +803,14 @@ mod tests {
                 assert!(app.running.is_none() && app.mismatch);
             }
         }
-        let (report, _) = app
+        let report = app
             .running
             .unwrap()
             .result
             .recv_timeout(Duration::from_secs(15))
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .report();
         assert!(report.output.unwrap().is_file());
     }
 }

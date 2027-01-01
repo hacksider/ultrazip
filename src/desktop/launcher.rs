@@ -63,6 +63,14 @@ impl App {
                 self.start(ctx, Action::Create);
             }
         } else if paths.len() == 1 && paths[0].is_file() {
+            if command == Command::Mount {
+                if folder.is_some() || !command.visible(&paths[0], false, 1) {
+                    self.fail("Choose a BETLOG archive to mount.");
+                    return;
+                }
+                self.open_archive(ctx, paths[0].clone(), Action::Mount);
+                return;
+            }
             self.load(ctx, paths[0].clone());
             if let Some(folder) = folder
                 && !self.set_folder(&folder)
@@ -147,6 +155,35 @@ mod tests {
             );
         }
         finish(ctx, app);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "Requires WinFsp and mounts a temporary read-only drive"]
+    fn live_drive_from_explorer_unlocks_only_once_and_locks_on_eject() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("document.txt");
+        fs::write(&file, "hello").unwrap();
+        let archive = file.with_extension("betlog");
+        let mut job = Job::new(Action::Create, vec![file], Some(archive.clone()));
+        job.password.push_str("passphrase");
+        job.run().unwrap();
+        let ctx = Context::default();
+        crate::ui::setup(&ctx);
+        let mut app = launch(Some(Command::Mount), &[&archive]);
+        assert_eq!(app.unlock.as_ref().unwrap().action, Action::Mount);
+        answer(&ctx, &mut app, "passphrase", Key::Enter);
+        assert!(!app.error, "{}", app.status);
+        let root = app.drive.as_ref().unwrap().root();
+        assert_eq!(fs::read(root.join("document.txt")).unwrap(), b"hello");
+        assert!(app.session_password.as_str() == "passphrase");
+        app.eject(true);
+        assert!(!root.exists());
+        assert!(!app.loaded && app.contents.is_empty() && app.session_password.is_empty());
+        app.start(&ctx, Action::Mount);
+        assert!(app.unlock.is_some());
+        answer(&ctx, &mut app, "", Key::Escape);
+        assert!(app.drive.is_none());
     }
 
     #[test]

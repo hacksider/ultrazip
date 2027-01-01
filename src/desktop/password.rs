@@ -46,6 +46,7 @@ impl App {
         };
         let title = match prompt.action {
             Action::List => "Open archive",
+            Action::Mount => "Mount as drive",
             Action::Extract => "Extract",
             Action::Test => "Test archive",
             Action::Create => unreachable!(),
