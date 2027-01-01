@@ -1,4 +1,4 @@
-# UltraZip 1.3.2
+# UltraZip 1.3.3
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -51,12 +51,13 @@ UltraZip follows the Windows app mode and accent color. Change either in **Setti
 - **Split into volumes** — In **Create**, choose **RAR** and set the maximum size of each part to **100 MB**, **500 MB**, **1 GB**, **2 GB**, **4 GB** or **Custom**. The default is **Off**. With splitting enabled, saving as `backup.rar` produces `backup.part1.rar`, `backup.part2.rar` and so on. If the compressed data fits in one part, you get just `backup.part1.rar`. Keep the parts together and open the first one to browse, test or extract the set.
 - **Extract** — Drop an archive onto the window or press **Ctrl+O**. Enter the password once to unlock it. UltraZip keeps the password in memory for browsing, testing and extraction until you clear the archive, open another archive, switch to Create or close the app. If a file needs a different password, UltraZip prompts again. If filenames are public, UltraZip checks an encrypted file in memory before showing the list. Explorer’s **Extract to** goes straight to extraction. Press **Enter** to continue or **Esc** to cancel. Choose **Unlock** to try opening again.
 - **Browse folders** — The list shows only the current folder’s immediate contents. Double-click a folder or click its right arrow to open it. Use the up arrow or **Backspace** to return to its parent. Changing folders clears the filter and selection.
-- **Choose files** — Click a row or its checkbox to select an item. **Select all** or **Ctrl+A** checks all matching items in the current folder, including rows off screen. Existing selections stay checked. **Deselect** clears the selection. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the whole archive at the top level and **Extract folder** restores just the current folder when browsing inside it. Extracted items keep their archive paths.
+- **Choose files** — Click a row or its checkbox to select an item. **Select all** or **Ctrl+A** checks all matching items in the current folder, including rows off screen. Existing selections stay checked. **Deselect** clears the selection. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the whole archive at the top level and **Extract folder** restores just the current folder when browsing inside it.
+- **Find extracted files** — Windows File Explorer opens the destination and selects the extracted items. Choose **Show in folder** to select them again. UltraZip never opens an extracted file automatically.
 - **Passwords** — Right-click a password field and choose **Paste** or **Select all**. While editing text, **Ctrl+A** selects the text in that field.
-- **Test** decodes and checks the archive without creating output files. **Show folder** opens the destination after a successful operation.
+- **Test** decodes and checks the archive without creating output files. After creating an archive, **Show folder** opens its destination.
 - **Track progress** in the bottom bar, or use **Cancel** to stop a running job. The droplet marks .betlog files in both views. A small lock on the droplet means that entry is encrypted inside the open archive.
 
-Dropping one recognized archive into an empty window opens it. To put an existing archive inside another one, use **Add files**. Outputs must be new files or folders. The folder picker for extraction selects the parent of a new folder. The destination field is editable.
+Dropping one recognized archive into an empty window opens it. To put an existing archive inside another one, use **Add files**. If the archive contains a single file at the top level, **Extract to** defaults to the archive’s containing folder. Other archives default to a new folder named after the archive. You can choose an existing folder to place the selected files and folders directly inside it, or type a new folder path to preserve the full archive paths.
 
 ### Drag to a folder
 
@@ -65,7 +66,7 @@ Dropping one recognized archive into an empty window opens it. To put an existin
 - **From Explorer to UltraZip** — After adding inputs or opening an archive, drop one folder on **Save as** or **Extract to** to change the destination. Drop it directly on the action button to start there. In Create, dropping folders on the file list still adds them as inputs.
 - **Between Explorer folders** — With the Explorer menu installed, drag with the **right mouse button**, release over the destination and choose **UltraZip**. Pick a format to compress, or drag one archive and choose **Extract to**. **Add to archive…** and **Extract files…** let you review settings first.
 
-Extraction creates a new subfolder inside the target. Compression saves a new archive there. UltraZip numbers conflicting names and leaves the originals in place.
+Dragging from UltraZip places the visible items directly in the destination. For example, dragging **clip.mp4** from inside **Videos** extracts **clip.mp4**. Dragging **Videos** keeps that folder and its contents. The Explorer menu’s **Extract to** command still creates the named folder. UltraZip numbers conflicting names and leaves existing files and folders in place.
 
 ### Right-click in File Explorer
 
@@ -175,7 +176,7 @@ On Windows, ZIP and 7z check free memory before preparing several larger files a
 
 ## Extraction and limits
 
-- Extraction writes into a temporary sibling directory. It publishes the result after decoding and verification. Failed operations and cooperative cancellation clean up the staging area. A forced termination or power failure can leave temporary files.
+- Extraction writes to a temporary directory on the destination drive. It publishes the result after decoding and verification. Failed operations and cooperative cancellation clean up the staging area. A forced termination or power failure can leave temporary files.
 - Absolute paths, parent traversal, Windows device names, alternate data streams, unsafe links and case-insensitive name collisions are rejected. Source trees must use ordinary files and directories with Unicode names. Filesystem links, Windows reparse points, special files, permissions, ownership and extended attributes are outside the portable backup model.
 - Regular-file modification times are restored when available, subject to each format’s precision and time zone conventions. A standalone compressed stream carries no directory tree.
 - Test verifies the checksums provided by each format. Raw Brotli and LZMA streams lack an end-to-end checksum. Successful decoding alone cannot guarantee the original bytes for those formats.

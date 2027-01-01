@@ -64,10 +64,16 @@ impl App {
             }
         } else if paths.len() == 1 && paths[0].is_file() {
             self.load(ctx, paths[0].clone());
-            if let Some(folder) = folder
-                && !self.set_folder(&folder)
-            {
-                return;
+            if let Some(folder) = folder {
+                if command == Command::ExtractTo {
+                    // The Explorer menu explicitly promises a named subfolder.
+                    self.destination =
+                        ultrazip::extracted_path(&folder.join(paths[0].file_name().unwrap()))
+                            .display()
+                            .to_string();
+                } else if !self.set_folder(&folder) {
+                    return;
+                }
             }
             if command == Command::ExtractTo {
                 // Authenticator archives prompt immediately, other readers
@@ -226,6 +232,77 @@ mod tests {
     }
 
     #[test]
+    fn single_file_7z_lands_beside_archive_and_reveals_actual_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let file = root.join("unknown.mp4");
+        let archive = root.join("unkown.7z");
+        fs::write(&file, "video").unwrap();
+        let mut create = Job::new(Action::Create, vec![file.clone()], Some(archive.clone()));
+        create.password.push_str("test");
+        create.run().unwrap();
+        fs::remove_file(&file).unwrap();
+        let ctx = Context::default();
+        crate::ui::setup(&ctx);
+        let mut app = launch(None, &[&archive]);
+        answer(&ctx, &mut app, "test", Key::Enter);
+        assert_eq!(Path::new(&app.destination), root);
+        app.selected.insert("unknown.mp4".into());
+        app.start(&ctx, Action::Extract);
+        finish(&ctx, &mut app);
+        assert!(!app.error, "{}", app.status);
+        assert_eq!(app.extracted_items, std::slice::from_ref(&file));
+        assert_eq!(fs::read(&file).unwrap(), b"video");
+        assert!(!root.join("unkown").exists());
+
+        fs::write(&file, "keep").unwrap();
+        app.start(&ctx, Action::Extract);
+        finish(&ctx, &mut app);
+        let copy = root.join("unknown (1).mp4");
+        assert_eq!(app.extracted_items, std::slice::from_ref(&copy));
+        assert_eq!(fs::read(copy).unwrap(), b"video");
+        assert_eq!(fs::read(file).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn existing_target_receives_visible_items_and_keeps_selected_folder_contents() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("photos.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        for name in [
+            "photos/a.jpg",
+            "photos/trip.2026/b.jpg",
+            "photos/unselected",
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(name.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let ctx = Context::default();
+        let mut app = launch(None, &[&archive]);
+        app.navigate("photos".into());
+        app.selected
+            .extend(["photos/a.jpg".into(), "photos/trip.2026".into()]);
+        let target = dir.path().join("drop");
+        fs::create_dir_all(target.join("trip.2026")).unwrap();
+        assert!(app.set_folder(&target));
+        app.start(&ctx, Action::Extract);
+        finish(&ctx, &mut app);
+        assert!(!app.error, "{}", app.status);
+        app.extracted_items.sort();
+        assert_eq!(
+            app.extracted_items,
+            [target.join("a.jpg"), target.join("trip.2026 (1)")]
+        );
+        assert!(target.join("trip.2026 (1)/b.jpg").is_file());
+        assert!(!target.join("trip.2026/b.jpg").exists());
+        assert!(!target.join("photos").exists() && !target.join("unselected").exists());
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 3);
+    }
+
+    #[test]
     fn right_drag_uses_the_target_for_both_quick_and_interactive_commands() {
         let temp = tempfile::tempdir().unwrap();
         let source = temp.path().join("source.txt");
@@ -262,8 +339,8 @@ mod tests {
         assert!(create.completed.is_some(), "{}", create.status);
         let open = drop(Command::Extract, &archive, temp.path());
         assert!(open.loaded && open.completed.is_none());
+        assert_eq!(Path::new(&open.destination), temp.path());
         let output = temp.path().join("source (1)");
-        assert_eq!(Path::new(&open.destination), output);
         fs::create_dir(&output).unwrap();
         let extract = drop(Command::ExtractTo, &archive, temp.path());
         assert_eq!(
@@ -317,11 +394,11 @@ mod tests {
         finish(&ctx, &mut app);
         app.selected.insert("input/two".into());
         app.receive_drop(&ctx, vec![temp.path().to_owned()], Some(full.center()));
-        assert_eq!(Path::new(&app.destination), temp.path().join("project (1)"));
+        assert_eq!(Path::new(&app.destination), temp.path());
         assert!(app.running.is_none());
         app.receive_drop(&ctx, vec![output.clone()], action);
         finish(&ctx, &mut app);
-        let restored = output.join("project (1)/input");
+        let restored = output.join("input");
         assert_eq!(fs::read(restored.join("two")).unwrap(), b"two");
         assert!(!restored.join("one").exists());
     }
@@ -571,10 +648,7 @@ mod tests {
                 finish(&ctx, &mut app);
                 assert!(app.unlock.is_none() && !app.error, "{}", app.status);
                 if action == Action::Extract {
-                    assert_eq!(
-                        fs::read(app.completed.as_ref().unwrap().join("notes")).unwrap(),
-                        b"data"
-                    );
+                    assert_eq!(fs::read(&app.extracted_items[0]).unwrap(), b"data");
                 }
             }
         }

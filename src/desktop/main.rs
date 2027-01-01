@@ -4,6 +4,7 @@ mod authenticator;
 #[cfg(windows)]
 mod defaults;
 mod drag;
+mod extraction;
 mod folder;
 #[path = "../icon.rs"]
 mod icon;
@@ -58,7 +59,7 @@ struct Running {
     read_password: Zeroizing<String>,
     start: Instant,
     progress: Arc<Progress>,
-    result: Receiver<anyhow::Result<Report>>,
+    result: Receiver<anyhow::Result<(Report, Vec<PathBuf>)>>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -118,6 +119,7 @@ struct App {
     error: bool,
     running: Option<Running>,
     completed: Option<PathBuf>,
+    extracted_items: Vec<PathBuf>,
     logo: Option<TextureHandle>,
     gpu: Option<String>,
     gpu_rx: Option<Receiver<Option<String>>>,
@@ -178,12 +180,14 @@ impl App {
         self.status.clear();
         self.error = false;
         self.completed = None;
+        self.extracted_items.clear();
     }
 
     fn fail(&mut self, message: impl ToString) {
         self.status = message.to_string();
         self.error = true;
         self.completed = None;
+        self.extracted_items.clear();
     }
 
     fn switch(&mut self, extracting: bool) {
@@ -199,7 +203,7 @@ impl App {
         self.search.clear();
         if extracting {
             if let Some(path) = &self.archive {
-                self.destination = ultrazip::extracted_path(path).display().to_string();
+                self.destination = extraction::suggest(path, &self.contents);
             }
         } else {
             self.suggest_output();
@@ -301,18 +305,12 @@ impl App {
             dialog = dialog.set_directory(parent);
         }
         let selected = if self.extracting {
+            if path.is_dir() {
+                dialog = dialog.set_directory(path);
+            }
             dialog
-                .set_title("Choose parent folder for the extracted files")
+                .set_title("Choose where to extract the files")
                 .pick_folder()
-                .map(|folder| {
-                    if let Some(archive) = &self.archive {
-                        ultrazip::extracted_path(
-                            &folder.join(archive.file_name().unwrap_or_default()),
-                        )
-                    } else {
-                        folder.join("Extracted")
-                    }
-                })
         } else {
             let name = path
                 .file_name()
@@ -471,8 +469,18 @@ impl App {
             progress,
             result: rx,
         });
+        let scope = if self.selected.is_empty() {
+            self.folder.parent()
+        } else {
+            self.folder.path.clone()
+        };
         std::thread::spawn(move || {
-            let _ = tx.send(job.run());
+            let result = if action == Action::Extract {
+                extraction::run(job, &scope)
+            } else {
+                job.run().map(|report| (report, Vec::new()))
+            };
+            let _ = tx.send(result);
             repaint.request_repaint();
         });
     }
@@ -529,7 +537,7 @@ impl App {
                     self.fail(format!("{e:#}"));
                 }
             }
-            Ok(report) => {
+            Ok((report, items)) => {
                 if action == Action::List
                     && !supplied_password
                     && !self.close_after_cancel
@@ -579,6 +587,14 @@ impl App {
                         human(report.archive_bytes)
                     ),
                 };
+                if action == Action::List
+                    && !quick_extract
+                    && !self.loaded
+                    && let Some(archive) = &self.archive
+                    && Path::new(&self.destination) == ultrazip::extracted_path(archive)
+                {
+                    self.destination = extraction::suggest(archive, &report.entries);
+                }
                 if action != Action::Create {
                     self.update_listing(report.entries);
                 }
@@ -589,6 +605,12 @@ impl App {
                         Some(path)
                     };
                     self.password.zeroize();
+                }
+                if action == Action::Extract {
+                    self.extracted_items = items;
+                    if !cfg!(test) && !self.close_after_cancel {
+                        self.show_output();
+                    }
                 }
                 if quick_extract && action == Action::List && !self.close_after_cancel {
                     self.start(ctx, Action::Extract);
@@ -708,13 +730,13 @@ mod tests {
                 assert!(app.running.is_none() && app.mismatch);
             }
         }
-        let result = app
+        let (report, _) = app
             .running
             .unwrap()
             .result
             .recv_timeout(Duration::from_secs(15))
             .unwrap()
             .unwrap();
-        assert!(result.output.unwrap().is_file());
+        assert!(report.output.unwrap().is_file());
     }
 }

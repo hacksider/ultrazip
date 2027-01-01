@@ -136,8 +136,9 @@ fn dragging_out_respects_the_row_and_keeps_clicks_separate() {
         .recv_timeout(Duration::from_secs(15))
         .unwrap()
         .unwrap();
-    assert_eq!(fs::read(dir.path().join("sample/two")).unwrap(), b"test");
-    assert!(!dir.path().join("sample/one").exists());
+    assert_eq!(fs::read(dir.path().join("two (1)")).unwrap(), b"test");
+    assert!(!dir.path().join("sample").exists());
+    assert!(!dir.path().join("one (1)").exists());
 }
 
 pub(super) fn pointer(ctx: &Context) -> Option<Pos2> {
@@ -201,11 +202,11 @@ impl App {
             return false;
         }
         let path = if self.extracting {
-            let Some(name) = self.archive.as_deref().and_then(Path::file_name) else {
+            if self.archive.is_none() {
                 self.fail("Open an archive before dropping a destination folder.");
                 return false;
-            };
-            ultrazip::extracted_path(&folder.join(name))
+            }
+            folder.to_owned()
         } else if self.sources.is_empty() {
             self.fail("Add files before dropping a destination folder.");
             return false;

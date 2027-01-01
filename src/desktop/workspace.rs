@@ -1133,7 +1133,7 @@ impl App {
         .on_hover_text(if create {
             "Choose archive path"
         } else {
-            "Choose parent folder"
+            "Choose extraction folder"
         })
         .clicked()
         {
@@ -1285,18 +1285,21 @@ impl App {
             );
             ui.interact(status, Id::new("status"), Sense::hover())
                 .on_hover_text(&self.status);
-            if let Some(folder) = &self.completed
+            if self.completed.is_some()
                 && button(
                     ui,
                     rect(r.right() - 130., y - 13., 122., 26.),
                     glyph::FOLDER_OPEN,
-                    "Show folder",
+                    if self.extracted_items.is_empty() {
+                        "Show folder"
+                    } else {
+                        "Show in folder"
+                    },
                     Tone::Border,
                 )
                 .clicked()
-                && let Err(e) = folder.canonicalize().and_then(open::that)
             {
-                self.fail(e);
+                self.show_output();
             }
         }
     }
@@ -1398,7 +1401,7 @@ mod tests {
         frame(&ctx, &mut app, vec![Event::Text("1 MB".into())]);
         assert_eq!(app.custom_size, "1 MB");
         click(&ctx, &mut app, create);
-        let report = app
+        let (report, _) = app
             .running
             .take()
             .unwrap()
