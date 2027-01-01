@@ -78,6 +78,17 @@ def main():
                 run(root, RAR, "t", "-cfg-", "-p" + SECRET, archive)
             print(f"UltraZip -> independent {ext} reader OK")
 
+        for name, password in [("parts", None), ("private", SECRET)]:
+            args = ["--password-stdin"] if password else []
+            run(root, UZ, "create", name + ".rar", base, "--split", "2MB", *args, secret=password)
+            parts = sorted(root.glob(name + ".part*.rar"))
+            if len(parts) < 3 or any(p.stat().st_size > 2_000_000 for p in parts):
+                raise RuntimeError("Unexpected RAR volume count or size")
+            dest = "winrar-" + name
+            run(root, RAR, "x", "-cfg-", "-p" + (password or "-"), name + ".part1.rar", dest + "/")
+            verify(dest)
+            print(f"UltraZip multipart RAR ({name}) -> WinRAR OK")
+
         # These entries each exceed a normal compression group. Verify that
         # parallel preparation kept file order, passwords and checksums intact.
         medium = root / "medium"

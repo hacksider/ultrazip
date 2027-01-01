@@ -117,7 +117,7 @@ impl App {
             self.format() == Format::Betlog
         };
         // Keep the commands and output path fixed while the list takes all extra space.
-        let settings_height = if betlog && !self.extracting {
+        let settings_height = if !self.extracting && (betlog || self.format() == Format::Rar) {
             118.
         } else {
             82.
@@ -824,6 +824,71 @@ impl App {
         self.change_format(choice);
     }
 
+    fn volume_menu(&mut self, ui: &mut Ui, row: Rect) {
+        let palette = colors(ui);
+        let y = row.top();
+        label(
+            ui,
+            row.left_center(),
+            "Split into volumes",
+            bold(13.),
+            palette.text,
+        );
+        let mut menu = ui.new_child(UiBuilder::new().max_rect(rect(138., y, 126., 28.)));
+        menu.spacing_mut().interact_size.y = 28.;
+        let old = self.split;
+        egui::ComboBox::from_id_salt("rar-volumes")
+            .width(126.)
+            .selected_text(self.split.label())
+            .show_ui(&mut menu, |ui| {
+                ui.spacing_mut().interact_size.y = 22.;
+                for option in [
+                    Split::Off,
+                    Split::Preset("100 MB"),
+                    Split::Preset("500 MB"),
+                    Split::Preset("1 GB"),
+                    Split::Preset("2 GB"),
+                    Split::Preset("4 GB"),
+                    Split::Custom,
+                ] {
+                    ui.selectable_value(&mut self.split, option, option.label());
+                }
+            });
+        if self.split != old {
+            self.reset_status();
+        }
+        let mut left = 278.;
+        let hint = match self.split {
+            Split::Off => "Save as one RAR file.",
+            Split::Preset(_) => "Open .part1.rar to extract the whole set.",
+            Split::Custom => {
+                let edit = field(
+                    ui,
+                    "volume-size",
+                    rect(left, y, 124., 28.),
+                    &mut self.custom_size,
+                    "e.g. 250 MB",
+                    "",
+                    false,
+                );
+                if old != Split::Custom {
+                    edit.request_focus();
+                }
+                if edit.changed() {
+                    self.reset_status();
+                }
+                left += 138.;
+                "Use KB, MB or GB. Numbers alone use MB."
+            }
+        };
+        clipped(
+            ui,
+            rect(left, y, row.right() - left, 28.),
+            hint,
+            palette.muted,
+        );
+    }
+
     fn device_menu(&mut self, ui: &mut Ui, area: Rect, solid: bool) {
         let palette = colors(ui);
         if solid {
@@ -975,6 +1040,9 @@ impl App {
                     FontId::proportional(13.),
                     palette.muted,
                 );
+            }
+            if f == Format::Rar && r.height() >= 118. {
+                self.volume_menu(ui, rect(12., y + 36., right - 12., 28.));
             }
             if betlog && f == Format::Betlog {
                 let toggle = ui.put(rect(78., y+36., 126., 28.), Checkbox::new(&mut self.solid, "Solid mode"))
@@ -1289,6 +1357,39 @@ mod tests {
             assert!(!app.busy());
             assert_eq!(app.selected.contains("photo"), extracting);
         }
+    }
+
+    #[test]
+    fn custom_split_size_is_checked_and_used_by_create() {
+        let ctx = Context::default();
+        ui::setup(&ctx);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.txt");
+        std::fs::write(&file, "a short note").unwrap();
+        let mut app = App::default();
+        app.add(vec![file]);
+        app.change_format(Format::Rar);
+        assert!(app.split == Split::Off);
+        app.split = Split::Custom;
+        let create = action_rect(Rect::from_min_size(Pos2::ZERO, MIN_SIZE)).center();
+        click(&ctx, &mut app, create);
+        assert!(app.error && app.running.is_none());
+        click(&ctx, &mut app, pos2(310., MIN_SIZE.y - 91.));
+        frame(&ctx, &mut app, vec![Event::Text("1 MB".into())]);
+        assert_eq!(app.custom_size, "1 MB");
+        click(&ctx, &mut app, create);
+        let report = app
+            .running
+            .take()
+            .unwrap()
+            .result
+            .recv_timeout(Duration::from_secs(15))
+            .unwrap()
+            .unwrap();
+        assert_eq!(report.volumes, [dir.path().join("notes.part1.rar")]);
+        Job::new(Action::Test, report.volumes, None).run().unwrap();
+        app.change_format(Format::Zip);
+        assert!(app.split == Split::Off);
     }
 
     #[test]

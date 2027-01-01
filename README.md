@@ -1,4 +1,4 @@
-# UltraZip 1.2.0
+# UltraZip 1.3.0
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -48,6 +48,7 @@ UltraZip follows the Windows app mode and accent color. Change either in **Setti
 <a href="docs/extract.png"><img src="docs/extract.png" width="49%" alt="UltraZip Extract in dark mode showing the folders and files in a BETLOG backup"></a>
 
 - **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt ZIP, RAR, 7z or BETLOG.
+- **Split into volumes** — In **Create**, choose **RAR** and set the maximum size of each part to **100 MB**, **500 MB**, **1 GB**, **2 GB**, **4 GB** or **Custom**. The default is **Off**. With splitting enabled, saving as `backup.rar` produces `backup.part1.rar`, `backup.part2.rar` and so on. If the compressed data fits in one part, you get just `backup.part1.rar`. Keep the parts together and open the first one to browse, test or extract the set.
 - **Extract** — Drop an archive onto the window or press **Ctrl+O**. UltraZip asks for a password before showing a protected archive and asks again when you extract or test encrypted files. If filenames are public, UltraZip checks an encrypted file in memory before showing the list. Explorer’s **Extract to** asks once and goes straight to extraction. Press **Enter** to continue or **Esc** to cancel. Choose **Unlock** to try opening again.
 - **Browse folders** — The list shows only the current folder’s immediate contents. Double-click a folder or click its right arrow to open it. Use the up arrow or **Backspace** to return to its parent. Changing folders clears the filter and selection.
 - **Choose files** — Click a row or its checkbox to select an item. **Select all** or **Ctrl+A** checks all matching items in the current folder, including rows off screen. Existing selections stay checked. **Deselect** clears the selection. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the whole archive at the top level and **Extract folder** restores just the current folder when browsing inside it. Extracted items keep their archive paths.
@@ -85,7 +86,7 @@ You can also select hundreds of files at once. When the names would exceed the W
 | Archive or stream | Create, list, test and extract | Password support |
 | --- | --- | --- |
 | BETLOG | UltraZip’s own .betlog format, with parallel blocks, duplicate detection and specialized encodings for logs and numbers. | AES-256-GCM protects names and data. Optional local Authenticator profile. |
-| RAR | Writes RAR 5. Reads modern and legacy RAR, including solid archives and split sets opened from the first part. | Encrypts names and data |
+| RAR | Writes single and multipart RAR 5 archives. Reads modern and legacy RAR, including solid archives and split sets opened from the first part. | Encrypts names and data |
 | ZIP | Deflate with ZIP64 for large entries. Reads ZIP-based containers such as JAR, APK, EPUB and CBZ. | Writes AES-256. Reads AES and traditional ZipCrypto. ZIP names stay visible. |
 | 7z | LZMA2 with independent groups | Encrypts names and data |
 | Windows cabinet | .cab with MSZIP. Also reads uncompressed and LZX cabinets. | None |
@@ -104,6 +105,8 @@ Run these examples from PowerShell in the portable folder. Substitute your paths
 .\ultrazip.exe create sources.betlog .\Projects --solid --level best
 .\ultrazip.exe extract backup.betlog -o .\ProjectsCopy -p
 .\ultrazip.exe create backup.rar .\Photos .\Notes -p
+.\ultrazip.exe create transfer.rar .\Photos --split 500MB
+.\ultrazip.exe extract transfer.part1.rar -o .\PhotosCopy
 .\ultrazip.exe list backup.rar -p
 .\ultrazip.exe test backup.rar -p
 .\ultrazip.exe extract backup.rar -o .\Restored -p
@@ -116,6 +119,7 @@ Run these examples from PowerShell in the portable folder. Substitute your paths
 ~~~
 
 - Commands have short aliases **a**, **l**, **t**, and **x**. Use **--help** on a command for its options.
+- **--split** applies to RAR creation. Both the command and the **Custom** field accept whole numbers in B, KB, MB, GB, KiB, MiB or GiB. Without a unit, the size is in MB. For example, **100MB** caps each part at 100,000,000 bytes. The minimum is 64 KiB and the maximum is 4,096 parts. The command prints each part’s path.
 - **-p** prompts without echo. **--password-stdin** reads one line from a pipe, plus a second line for the code when using **--authenticator**. There is no argument for a literal password or code. Use the original password to decrypt. UltraZip cannot recover a forgotten password.
 - **--include** accepts exact, case-sensitive paths from **list**, including explicit directory entries. Directories include their descendants. Some codecs must still decode other entries to reach the selected data.
 - **--level** accepts **fast**, **balanced** (default), and **best**. These are effort presets. The smallest result depends on the data. TAR stores files. CAB and LZ4 each use a fixed setting.
@@ -175,7 +179,7 @@ On Windows, ZIP and 7z check free memory before preparing several larger files a
 - Regular-file modification times are restored when available, subject to each format’s precision and time zone conventions. A standalone compressed stream carries no directory tree.
 - Test verifies the checksums provided by each format. Raw Brotli and LZMA streams lack an end-to-end checksum. Successful decoding alone cannot guarantee the original bytes for those formats.
 - Limits include 1,000,000 entries, 512 path components and a default 1 TiB expanded data ceiling. Use **--max-bytes** for a smaller limit. The declared archive size is checked even for partial selections. Check available disk space first. Limits are not a sandbox for hostile files.
-- RAR sets must be together with their original volume names. Writing split archives, recovery/repair, updating existing archives in place, and split 7z or ZIP archives are unsupported.
+- RAR sets must be together with their original volume names. Recovery/repair, updating existing archives in place, and split 7z or ZIP archives are unsupported.
 - CAB uses a fixed MSZIP setting and stores file paths only. Creation rejects empty folders, paths over 255 UTF-8 bytes, more than 65,533 files, and cabinets of 2 GiB or larger. Split cabinets and Quantum compression are unsupported.
 
 ## Build and verify

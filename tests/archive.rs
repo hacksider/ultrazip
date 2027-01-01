@@ -425,6 +425,87 @@ fn reject_truncated_lz4_and_read_concatenated_frames() {
 }
 
 #[test]
+fn split_rar_creation_and_encrypted_round_trip() {
+    let temp = tempdir().unwrap();
+    let input = temp.path().join("data");
+    let base = temp.path().join("my backup.rar");
+    let mut data = vec![0; 780_000];
+    getrandom::fill(&mut data).unwrap();
+    fs::write(&input, &data).unwrap();
+    let mut create = job(Action::Create, &input, Some(&base), "test");
+    create.volume_size = Some(65_536);
+    let result = create.run().unwrap();
+    assert!(!base.exists());
+    assert!(result.volumes.len() > 10);
+    assert_eq!(result.output.as_ref(), result.volumes.first());
+    let mut bytes = 0;
+    for (index, part) in result.volumes.iter().enumerate() {
+        assert_eq!(
+            *part,
+            temp.path().join(format!("my backup.part{}.rar", index + 1))
+        );
+        let len = fs::metadata(part).unwrap().len();
+        assert!((1..=65_536).contains(&len));
+        bytes += len;
+    }
+    assert_eq!(result.archive_bytes, bytes);
+    let first = &result.volumes[0];
+    assert!(job(Action::List, first, None, "wrong").run().is_err());
+    assert_eq!(
+        job(Action::List, first, None, "test")
+            .run()
+            .unwrap()
+            .archive_bytes,
+        bytes
+    );
+    let out = temp.path().join("out");
+    job(Action::Extract, first, Some(&out), "test")
+        .run()
+        .unwrap();
+    assert!(fs::read(out.join("data")).unwrap() == data);
+    fs::remove_file(&result.volumes[1]).unwrap();
+    assert!(job(Action::Test, first, None, "test").run().is_err());
+}
+
+#[test]
+fn volume_size_validation_and_no_partial_outputs_on_collision() {
+    use ultrazip::parse_volume_size;
+    for (text, bytes) in [
+        ("100 MB", 100_000_000),
+        ("500", 500_000_000),
+        ("4gb", 4_000_000_000),
+        ("1 MiB", MIB),
+    ] {
+        assert_eq!(parse_volume_size(text), Ok(bytes));
+    }
+    for bad in [
+        "",
+        "0",
+        "1 KB",
+        "-2",
+        "1.5GB",
+        "99999999999999999999GB",
+        "10MBx",
+    ] {
+        assert!(parse_volume_size(bad).is_err());
+    }
+    let temp = tempdir().unwrap();
+    let input = temp.path().join("input");
+    let mut data = vec![0; 200_000];
+    getrandom::fill(&mut data).unwrap();
+    fs::write(&input, data).unwrap();
+    let existing = temp.path().join("set.part2.rar");
+    fs::write(&existing, "original").unwrap();
+    for (name, size) in [("set.rar", 100_000), ("small.rar", 0), ("set.zip", 100_000)] {
+        let mut create = job(Action::Create, &input, Some(&temp.path().join(name)), "");
+        create.volume_size = Some(size);
+        assert!(create.run().is_err());
+        assert_eq!(fs::read(&existing).unwrap(), b"original");
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 2);
+    }
+}
+
+#[test]
 fn split_rar_requires_all_parts() {
     let temp = tempdir().unwrap();
     let mut builder = rars::Builder::new(rars::ArchiveVersion::Rar50)

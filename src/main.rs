@@ -49,6 +49,9 @@ enum Command {
         /// Use 4 MiB Zstandard groups for BETLOG (CPU, requires UltraZip 0.6.0 or later)
         #[arg(long)]
         solid: bool,
+        /// Create numbered RAR volumes, e.g. 100MB, 2GB or 512MiB (default unit MB)
+        #[arg(long, value_name = "SIZE", value_parser = ultrazip::parse_volume_size)]
+        split: Option<usize>,
     },
     /// Print the archive directory
     #[command(visible_alias = "l")]
@@ -167,10 +170,12 @@ fn main() -> Result<()> {
             inputs,
             level,
             solid,
+            split,
         } => {
             let mut job = Job::new(Action::Create, inputs, Some(archive));
             job.level = level;
             job.solid = solid;
+            job.volume_size = split;
             job
         }
         Command::List { archive } => Job::new(Action::List, vec![archive], None),
@@ -249,7 +254,11 @@ fn main() -> Result<()> {
             report.plain_bytes as f64 / MIB as f64 / secs,
             if report.cuda { "CPU + CUDA" } else { "CPU" }
         );
-        if let Some(output) = report.output {
+        if !report.volumes.is_empty() {
+            for path in report.volumes {
+                println!("{}", path.display());
+            }
+        } else if let Some(output) = report.output {
             println!("{}", output.display());
         }
         if action == Action::Test {

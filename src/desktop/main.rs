@@ -61,6 +61,24 @@ struct Running {
     result: Receiver<anyhow::Result<Report>>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Split {
+    #[default]
+    Off,
+    Preset(&'static str),
+    Custom,
+}
+
+impl Split {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Preset(size) => size,
+            Self::Custom => "Custom",
+        }
+    }
+}
+
 #[derive(Default)]
 struct App {
     #[cfg(windows)]
@@ -79,6 +97,8 @@ struct App {
     search: String,
     level: Level,
     solid: bool,
+    split: Split,
+    custom_size: String,
     opened_solid: bool,
     device: Device,
     format: Option<Format>,
@@ -203,6 +223,7 @@ impl App {
         }
         self.format = Some(new);
         self.solid = false;
+        self.split = Split::Off;
         if !new.lz4() && new != Format::Betlog {
             self.device = Device::Auto;
         }
@@ -341,6 +362,20 @@ impl App {
         } else {
             None
         };
+        let mut job = Job::new(action, inputs, output);
+        if action == Action::Create && self.format() == Format::Rar && self.split != Split::Off {
+            let size = match self.split {
+                Split::Custom => &self.custom_size,
+                preset => preset.label(),
+            };
+            match ultrazip::parse_volume_size(size) {
+                Ok(bytes) => job.volume_size = Some(bytes),
+                Err(message) => {
+                    self.fail(message);
+                    return;
+                }
+            }
+        }
         let protected = if action == Action::Create {
             self.auth.enabled
         } else {
@@ -357,7 +392,6 @@ impl App {
             ctx.memory_mut(|m| m.request_focus(Id::new("confirm-password")));
             return;
         }
-        let mut job = Job::new(action, inputs, output);
         job.level = self.level;
         if action == Action::Create {
             job.solid = self.solid;
@@ -505,6 +539,14 @@ impl App {
                     if report.cuda { "CPU + CUDA" } else { "CPU" }
                 );
                 self.status = match action {
+                    Action::Create if !report.volumes.is_empty() => {
+                        let count = report.volumes.len();
+                        let unit = if count == 1 { "part" } else { "parts" };
+                        format!(
+                            "Created {count} {unit}  ·  {}  ·  {stats}",
+                            human(report.archive_bytes)
+                        )
+                    }
                     Action::Create => {
                         format!("Created {}  ·  {stats}", human(report.archive_bytes))
                     }

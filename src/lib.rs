@@ -12,6 +12,7 @@ mod streams;
 pub use betlog::is_solid as is_solid_betlog;
 pub use format::{Format, extracted_path};
 pub use lz4::cuda_device;
+pub use rar::parse_volume_size;
 
 use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
@@ -155,6 +156,8 @@ pub struct Job {
     pub level: Level,
     /// Opt in to BETLOG v2's 4 MiB Zstandard groups during creation.
     pub solid: bool,
+    /// Maximum bytes per part when creating a multipart RAR.
+    pub volume_size: Option<usize>,
     pub workers: usize,
     pub device: Device,
     pub max_bytes: u64,
@@ -180,6 +183,8 @@ pub struct Report {
     pub elapsed: Duration,
     pub cuda: bool,
     pub output: Option<PathBuf>,
+    /// In creation order for a split RAR. The first part is also the output.
+    pub volumes: Vec<PathBuf>,
 }
 
 impl Job {
@@ -192,6 +197,7 @@ impl Job {
             authenticator: None,
             level: Level::Balanced,
             solid: false,
+            volume_size: None,
             workers: threads(),
             device: Device::Auto,
             max_bytes: 1024_u64.pow(4),
@@ -238,6 +244,23 @@ impl Job {
             !self.solid || (create && format == Format::Betlog),
             "Solid mode applies to BETLOG creation only"
         );
+        if let Some(size) = self.volume_size {
+            ensure!(
+                create
+                    && format == Format::Rar
+                    && self
+                        .output
+                        .as_ref()
+                        .unwrap()
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("rar")),
+                "Splitting is available when creating a .rar archive"
+            );
+            ensure!(
+                size >= rar::MIN_VOLUME,
+                "Each RAR volume must be at least 64 KiB"
+            );
+        }
         ensure!(
             !self.solid || self.device != Device::Cuda,
             "Solid BETLOG uses the CPU. Choose --device auto or --device cpu."
@@ -252,10 +275,11 @@ impl Job {
             .num_threads(self.workers)
             .stack_size(8 * MIB)
             .build()?;
+        let mut volumes = Vec::new();
         let (entries, archive_bytes, plain_bytes) = pool
             .install(|| {
                 if create {
-                    self.create(format)
+                    self.create(format, &mut volumes)
                 } else {
                     self.read(format)
                 }
@@ -272,13 +296,14 @@ impl Job {
             entries,
             archive_bytes,
             plain_bytes,
-            output: self.output,
+            output: volumes.first().cloned().or(self.output),
+            volumes,
             elapsed: started.elapsed(),
             cuda: self.progress.gpu.load(Relaxed),
         })
     }
 
-    fn create(&self, format: Format) -> Result<(Vec<Entry>, u64, u64)> {
+    fn create(&self, format: Format, volumes: &mut Vec<PathBuf>) -> Result<(Vec<Entry>, u64, u64)> {
         let destination = self.output.as_ref().unwrap();
         let parent = output_parent(destination)?;
         let mut sources = files::scan(self)?;
@@ -301,6 +326,11 @@ impl Job {
             .try_fold(0_u64, |total, s| total.checked_add(s.size()))
             .context("Input is too large")?;
         self.progress.total.store(total, Relaxed);
+        if let Some(limit) = self.volume_size {
+            let (bytes, paths) = rar::create_volumes(self, &sources, destination, parent, limit)?;
+            *volumes = paths;
+            return Ok((sources.into_iter().map(|s| s.entry).collect(), bytes, total));
+        }
         let mut temp = tempfile::NamedTempFile::new_in(parent)?;
         let mut out = BufWriter::with_capacity(BUFFER, temp.as_file_mut());
         match format {

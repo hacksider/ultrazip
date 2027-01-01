@@ -1,4 +1,5 @@
 use super::*;
+use rars::rar50::{ReadableVolumeOutput, VolumeOutput, VolumeSink};
 use rars::{
     ArchiveReadOptions, ArchiveReader, ArchiveVersion, Builder, EntrySource, WriteOperation,
     WriteProgressEvent, WriterResources,
@@ -21,7 +22,35 @@ impl rars::WriteProgress for Progress {
     }
 }
 
-pub(super) fn create(job: &Job, sources: &[Source], out: &mut Output) -> Result<()> {
+pub(super) const MIN_VOLUME: usize = 64 * 1024;
+const MAX_VOLUMES: usize = 4096;
+
+/// Accept both decimal and binary units. Bare numbers in the size box are MB.
+pub fn parse_volume_size(value: &str) -> Result<usize, &'static str> {
+    let text = value.trim();
+    let (digits, unit) = text.split_at(text.bytes().take_while(u8::is_ascii_digit).count());
+    let scale = match unit.trim().to_ascii_lowercase().as_str() {
+        "b" => 1,
+        "kb" => 1_000,
+        "" | "mb" => 1_000_000,
+        "gb" => 1_000_000_000,
+        "kib" => 1024,
+        "mib" => MIB,
+        "gib" => 1024 * MIB,
+        _ => return Err("Enter a whole number with a unit such as 250 MB or 2 GB."),
+    };
+    let size = digits
+        .parse::<usize>()
+        .ok()
+        .and_then(|n| n.checked_mul(scale))
+        .ok_or("Enter a valid volume size, such as 250 MB.")?;
+    if size < MIN_VOLUME {
+        return Err("Each RAR volume must be at least 64 KiB.");
+    }
+    Ok(size)
+}
+
+fn builder(job: &Job, sources: &[Source]) -> Result<(Builder, WriterResources)> {
     let mut builder = Builder::new(ArchiveVersion::Rar50)
         .compression_level(Some(job.level.choose(1, 2, 5) as u8))
         .filter_policy((job.level != Level::Best).then_some(rars::FilterPolicy::None))
@@ -42,8 +71,102 @@ pub(super) fn create(job: &Job, sources: &[Source], out: &mut Output) -> Result<
         }
     }
     let resources = WriterResources::default().with_cancellation(job.progress.rar_write.clone());
+    Ok((builder, resources))
+}
+
+pub(super) fn create(job: &Job, sources: &[Source], out: &mut Output) -> Result<()> {
+    let (builder, resources) = builder(job, sources)?;
     builder.write_to(out, &resources, Some(&*job.progress))?;
     Ok(())
+}
+
+// Stage on the destination drive. Keep only paths, so even a large set
+// needs neither a second full archive nor thousands of open file handles.
+struct Parts<'a> {
+    base: &'a Path,
+    parent: &'a Path,
+    staged: Vec<tempfile::TempPath>,
+    paths: Vec<PathBuf>,
+}
+
+impl Parts<'_> {
+    fn open(&mut self, index: u64) -> io::Result<File> {
+        if index >= MAX_VOLUMES as u64 {
+            return Err(io::Error::other(
+                "More than 4096 parts needed. Choose a larger volume size.",
+            ));
+        }
+        if index != self.paths.len() as u64 {
+            return Err(io::Error::other("Unexpected RAR volume order"));
+        }
+        let path = rars::volume_name::part_style(self.base, index as usize, 1)
+            .ok_or_else(|| io::Error::other("Invalid RAR volume name"))?;
+        if path.try_exists()? {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("Volume already exists: {}", path.display()),
+            ));
+        }
+        let (file, temp) = tempfile::NamedTempFile::new_in(self.parent)?.into_parts();
+        self.staged.push(temp);
+        self.paths.push(path);
+        Ok(file)
+    }
+}
+
+impl VolumeSink for Parts<'_> {
+    fn start_volume(&mut self, index: u64) -> rars::Result<Box<dyn VolumeOutput>> {
+        Ok(Box::new(self.open(index)?))
+    }
+
+    fn start_readable_volume(
+        &mut self,
+        index: u64,
+    ) -> rars::Result<Option<Box<dyn ReadableVolumeOutput>>> {
+        Ok(Some(Box::new(self.open(index)?)))
+    }
+}
+
+pub(super) fn create_volumes(
+    job: &Job,
+    sources: &[Source],
+    base: &Path,
+    parent: &Path,
+    limit: usize,
+) -> Result<(u64, Vec<PathBuf>)> {
+    let (builder, resources) = builder(job, sources)?;
+    let mut parts = Parts {
+        base,
+        parent,
+        staged: vec![],
+        paths: vec![],
+    };
+    builder.volume_size(Some(limit)).write_volumes_to(
+        &mut parts,
+        &resources,
+        Some(&*job.progress),
+    )?;
+    let mut bytes = 0;
+    for temp in &parts.staged {
+        let size = fs::metadata(temp)?.len();
+        ensure!(size <= limit as u64, "RAR part exceeds the requested size");
+        bytes += size;
+    }
+    // Publish the first part last. If a destination appeared during encoding
+    // or cancellation wins, roll back only those parts we already published.
+    for (i, temp) in parts.staged.into_iter().enumerate().rev() {
+        let result = job.progress.check().and_then(|()| {
+            temp.persist_noclobber(&parts.paths[i])
+                .map_err(|err| err.error)
+        });
+        if let Err(error) = result {
+            for path in &parts.paths[i + 1..] {
+                let _ = fs::remove_file(path);
+            }
+            return Err(error).with_context(|| format!("Cannot save {}", parts.paths[i].display()));
+        }
+    }
+    Ok((bytes, parts.paths))
 }
 
 pub(super) fn read(path: &Path, out: &mut Contents) -> Result<()> {
@@ -71,7 +194,7 @@ pub(super) fn read(path: &Path, out: &mut Contents) -> Result<()> {
         if last.has_next_volume() == Some(false) {
             break;
         }
-        ensure!(volumes.len() < 4096, "Too many RAR volumes");
+        ensure!(volumes.len() < MAX_VOLUMES, "Too many RAR volumes");
         job.progress.check()?;
         let next = volumes[0]
             .volume_path(path, volumes.len())
