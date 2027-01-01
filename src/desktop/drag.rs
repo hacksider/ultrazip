@@ -72,15 +72,16 @@ fn dragging_out_respects_the_row_and_keeps_clicks_separate() {
         .unwrap();
     app.switch(true);
     app.archive = Some(archive);
-    app.loaded = true;
-    app.contents = ["one", "two"]
-        .map(|name| Entry {
-            name: name.into(),
-            directory: false,
-            encrypted: false,
-            size: Some(4),
-        })
-        .into();
+    app.update_listing(
+        ["one", "two"]
+            .map(|name| Entry {
+                name: name.into(),
+                directory: false,
+                encrypted: false,
+                size: Some(4),
+            })
+            .into(),
+    );
     app.selected.insert("one".into());
     assert!(drag(&mut app, action).member.is_none());
     assert!(drag(&mut app, pos2(120., 121.)).member.is_none());

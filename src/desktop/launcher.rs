@@ -185,6 +185,47 @@ mod tests {
     }
 
     #[test]
+    fn implicit_folders_extract_only_their_members_and_keep_their_paths() {
+        use std::io::Write;
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("test.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        for name in ["資料/one", "資料/more/two", "資料2/one", "one"] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(name.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let ctx = Context::default();
+        let mut app = launch(None, &[&path]);
+        assert_eq!(app.folder.len(), 3);
+        app.selected.insert("資料".into());
+        app.start(&ctx, Action::Extract);
+        finish(&ctx, &mut app);
+        assert!(!app.error, "{}", app.status);
+        let output = app.completed.as_ref().unwrap();
+        assert!(output.join("資料/one").is_file());
+        assert!(output.join("資料/more/two").is_file());
+        assert!(!output.join("資料2").exists() && !output.join("one").exists());
+
+        app.navigate("資料".into());
+        app.destination = temp.path().join("nested").display().to_string();
+        app.selected.insert("資料/one".into());
+        app.start(&ctx, Action::Extract);
+        finish(&ctx, &mut app);
+        let output = app.completed.as_ref().unwrap();
+        assert_eq!(
+            fs::read_to_string(output.join("資料/one")).unwrap(),
+            "資料/one"
+        );
+        assert!(!output.join("資料/more").exists());
+        assert_eq!(app.folder.path, "資料");
+        app.load(&ctx, path);
+        finish(&ctx, &mut app);
+        assert!(app.folder.path.is_empty() && app.selected.is_empty());
+    }
+
+    #[test]
     fn right_drag_uses_the_target_for_both_quick_and_interactive_commands() {
         let temp = tempfile::tempdir().unwrap();
         let source = temp.path().join("source.txt");
@@ -358,10 +399,13 @@ mod tests {
     #[test]
     fn locked_7z_prompts_on_open_and_allows_cancel_and_retry() {
         let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join("sample.txt");
-        fs::write(&file, "data").unwrap();
+        let folder = temp.path().join("documents");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("sample.txt"), "data").unwrap();
+        let other = temp.path().join("other.txt");
+        fs::write(&other, "other").unwrap();
         let archive = temp.path().join("001-035.7z");
-        let mut create = Job::new(Action::Create, vec![file], Some(archive.clone()));
+        let mut create = Job::new(Action::Create, vec![folder, other], Some(archive.clone()));
         create.password.push_str("test pass");
         create.run().unwrap();
 
@@ -390,16 +434,26 @@ mod tests {
         );
         answer(&ctx, &mut app, "test pass", Key::Enter);
         assert!(app.loaded && app.unlock.is_none() && app.completed.is_none());
-        assert_eq!(app.contents[0].name, "sample.txt");
+        assert_eq!(app.folder.len(), 2);
+        assert_eq!(app.folder.item(&app.contents, 0).name, "documents");
+        app.navigate("documents".into());
+        assert_eq!(app.folder.len(), 1);
+        assert_eq!(
+            app.folder.item(&app.contents, 0).name,
+            "documents/sample.txt"
+        );
         assert!(app.password.is_empty());
         app.start(&ctx, Action::Extract);
         assert_eq!(app.unlock.as_ref().unwrap().action, Action::Extract);
         assert!(!Path::new(&app.destination).exists());
         answer(&ctx, &mut app, "test pass", Key::Enter);
+        let output = app.completed.unwrap();
         assert_eq!(
-            fs::read(app.completed.unwrap().join("sample.txt")).unwrap(),
+            fs::read(output.join("documents/sample.txt")).unwrap(),
             b"data"
         );
+        assert!(!output.join("other.txt").exists());
+        assert_eq!(app.folder.path, "documents");
     }
 
     #[test]

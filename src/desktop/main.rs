@@ -2,6 +2,7 @@
 
 mod authenticator;
 mod drag;
+mod folder;
 #[path = "../icon.rs"]
 mod icon;
 mod launcher;
@@ -68,6 +69,7 @@ struct App {
     sources: Vec<PathBuf>,
     archive: Option<PathBuf>,
     contents: Vec<Entry>,
+    folder: folder::Folder,
     selected: std::collections::HashSet<String>,
     loaded: bool,
     search: String,
@@ -228,10 +230,7 @@ impl App {
         self.switch(true);
         self.password.zeroize();
         self.visible = false;
-        self.contents.clear();
-        self.selected.clear();
-        self.loaded = false;
-        self.search.clear();
+        self.clear_listing();
         self.destination = ultrazip::extracted_path(&path).display().to_string();
         self.auth.required = ultrazip::auth::required(&path);
         self.protection = self.auth.required.map(|_| Protection::Names);
@@ -371,7 +370,7 @@ impl App {
                 job.device = self.device;
             }
             if action == Action::Extract {
-                job.include = self.selected.clone();
+                job.include = self.extraction_paths();
             }
             let needs_password = match &self.protection {
                 Some(Protection::Names) => true,
@@ -464,9 +463,7 @@ impl App {
         match result {
             Err(e) => {
                 if action == Action::List {
-                    self.contents.clear();
-                    self.selected.clear();
-                    self.loaded = false;
+                    self.clear_listing();
                 }
                 if action != Action::Create
                     && !self.close_after_cancel
@@ -493,9 +490,7 @@ impl App {
                     // ZIP and archives with public headers can list names without
                     // a password. Do not publish them in the UI until unlocked.
                     self.protection = Some(Protection::Contents(entry.name.clone()));
-                    self.contents.clear();
-                    self.selected.clear();
-                    self.loaded = false;
+                    self.clear_listing();
                     self.ask_password(ctx, requested, false);
                     return;
                 }
@@ -520,8 +515,7 @@ impl App {
                     ),
                 };
                 if action != Action::Create {
-                    self.contents = report.entries;
-                    self.loaded = true;
+                    self.update_listing(report.entries);
                 }
                 if let Some(path) = report.output {
                     self.completed = if action == Action::Create {

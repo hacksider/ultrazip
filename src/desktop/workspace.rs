@@ -1,6 +1,5 @@
 use super::*;
 use drag::FolderTarget;
-use std::collections::HashSet;
 
 const TOOLBAR: f32 = 44.;
 const STATUS: f32 = 32.;
@@ -19,25 +18,6 @@ fn betlog_file(title: &str, icon: &str) -> bool {
         && Path::new(title)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("betlog"))
-}
-
-fn parents(name: &str) -> impl Iterator<Item = &str> {
-    name.rmatch_indices('/').map(move |(i, _)| &name[..i])
-}
-
-fn select_all<'a>(selected: &mut HashSet<String>, entries: impl Iterator<Item = &'a Entry>) {
-    // Include earlier selections outside the filter. Only store the roots:
-    // unchecking a folder must also clear every inherited check below it.
-    let names: HashSet<_> = entries
-        .map(|entry| entry.name.as_str())
-        .chain(selected.iter().map(String::as_str))
-        .collect();
-    *selected = names
-        .iter()
-        .copied()
-        .filter(|name| !parents(name).any(|parent| names.contains(parent)))
-        .map(str::to_owned)
-        .collect();
 }
 
 impl App {
@@ -279,10 +259,7 @@ impl App {
                 self.protection = None;
                 self.auth.required = None;
                 self.opened_solid = false;
-                self.contents.clear();
-                self.selected.clear();
-                self.loaded = false;
-                self.search.clear();
+                self.clear_listing();
             } else {
                 self.sources.clear();
             }
@@ -292,8 +269,8 @@ impl App {
         } else if self.extracting && self.loaded {
             format!(
                 "{} entries  ·  {}",
-                self.contents.len(),
-                human(self.contents.iter().filter_map(|e| e.size).sum())
+                self.folder.len(),
+                human(self.folder.bytes)
             )
         } else if self.extracting {
             String::new()
@@ -499,16 +476,64 @@ impl App {
 
     fn archive_panel(&mut self, ui: &mut Ui, ctx: &Context, r: Rect) {
         let palette = colors(ui);
+        let shortcuts = ui.is_enabled()
+            && !self.busy()
+            && !Popup::is_any_open(ctx)
+            && !ui.memory(|m| {
+                ["search", "password", "destination"]
+                    .iter()
+                    .any(|id| m.has_focus(Id::new(id)))
+            });
+        if !self.folder.path.is_empty()
+            && (button(
+                ui,
+                rect(8., r.top() + 5., 30., 28.),
+                glyph::ARROW_UP,
+                "",
+                Tone::Border,
+            )
+            .on_hover_text("Up one folder (Backspace)")
+            .clicked()
+                || (shortcuts && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Backspace))))
+        {
+            self.navigate(self.folder.parent());
+        }
         let path = self.archive.as_ref().unwrap();
-        let file = rect(10., r.top() + 5., r.width() - 348., 28.);
-        self.name_cell(
-            ui,
-            file,
-            glyph::FILE_ZIP,
-            &path.file_name().unwrap_or_default().to_string_lossy(),
-        );
+        let root = self.folder.path.is_empty();
+        let left = if root { 10. } else { 46. };
+        let file = rect(left, r.top() + 5., r.width() - 338. - left, 28.);
+        let archive = path.file_name().unwrap_or_default().to_string_lossy();
+        let location = if root {
+            archive.into_owned()
+        } else {
+            format!("{archive}/{}", self.folder.path)
+        };
+        let icon = if root { glyph::FILE_ZIP } else { glyph::FOLDER };
+        // Keep the current folder visible even for deeply nested paths.
+        let short;
+        let title = if !root
+            && ui
+                .painter()
+                .layout_no_wrap(location.clone(), FontId::proportional(13.), palette.text)
+                .size()
+                .x
+                > file.width() - 24.
+        {
+            short = format!(
+                "…/{}",
+                self.folder.path.rsplit('/').next().unwrap_or_default()
+            );
+            &short
+        } else {
+            &location
+        };
+        self.name_cell(ui, file, icon, title);
         ui.interact(file, Id::new("archive-name"), Sense::hover())
-            .on_hover_text(path.display().to_string());
+            .on_hover_text(if root {
+                path.display().to_string()
+            } else {
+                location
+            });
         if !self.loaded {
             let c = r.center() + vec2(0., 12.);
             let waiting = self.running.is_some();
@@ -564,7 +589,7 @@ impl App {
             "search",
             rect(r.right() - 226., r.top() + 5., 216., 28.),
             &mut self.search,
-            "Filter by file name",
+            "Filter this folder",
             glyph::MAGNIFYING_GLASS,
             false,
         );
@@ -572,13 +597,15 @@ impl App {
         let split = r.right() - 118.;
         let list = self.table_header(ui, table, split);
         let filter = self.search.to_lowercase();
+        let item_at = |index| self.folder.item(&self.contents, index);
         let filtered = (!filter.is_empty()).then(|| {
-            self.contents
-                .iter()
-                .filter(|e| e.name.to_lowercase().contains(&filter))
+            (0..self.folder.len())
+                .map(item_at)
+                .filter(|e| folder::label(e).to_lowercase().contains(&filter))
                 .collect::<Vec<_>>()
         });
-        let n = filtered.as_ref().map_or(self.contents.len(), Vec::len);
+        let n = filtered.as_ref().map_or(self.folder.len(), Vec::len);
+        let visible = |i: usize| filtered.as_ref().map_or_else(|| item_at(i), |v| v[i]);
         if n > 0 {
             let select = button(
                 ui,
@@ -590,50 +617,45 @@ impl App {
             .on_hover_text(if filtered.is_some() {
                 "Select all matching entries (Ctrl+A)"
             } else {
-                "Select all entries (Ctrl+A)"
-            });
-            let editing = ui.memory(|m| {
-                ["search", "password", "destination"]
-                    .iter()
-                    .any(|id| m.has_focus(Id::new(id)))
+                "Select all entries in this folder (Ctrl+A)"
             });
             if select.clicked()
-                || (ui.is_enabled()
-                    && !self.busy()
-                    && !editing
-                    && !Popup::is_any_open(ctx)
-                    && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)))
+                || (shortcuts && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)))
             {
-                if let Some(entries) = &filtered {
-                    select_all(&mut self.selected, entries.iter().copied());
-                } else {
-                    select_all(&mut self.selected, self.contents.iter());
-                }
+                self.selected
+                    .extend((0..n).map(|i| visible(i).name.clone()));
             }
         }
         if n == 0 {
             center(
                 ui,
                 list.center(),
-                if filter.is_empty() {
+                if !filter.is_empty() {
+                    "No matching entries"
+                } else if root {
                     "Empty archive"
                 } else {
-                    "No matching entries"
+                    "Empty folder"
                 },
                 bold(15.),
                 palette.muted,
             );
         }
-        let mut rows = ui.new_child(UiBuilder::new().max_rect(list).id_salt("archive-list"));
+        let mut rows = ui.new_child(UiBuilder::new().max_rect(list).id_salt((
+            "archive-list",
+            &self.archive,
+            &self.folder.path,
+        )));
         rows.spacing_mut().item_spacing.y = 0.;
         let mut change = None;
+        let mut open = None;
+        let mut click = None;
         #[cfg(windows)]
         let mut dropped = None;
         ScrollArea::vertical().show_rows(&mut rows, ROW, n, |ui, range| {
             for i in range {
-                let item = filtered
-                    .as_ref()
-                    .map_or_else(|| &self.contents[i], |v| v[i]);
+                let item = visible(i);
+                let name = folder::label(item);
                 let (row, response) =
                     ui.allocate_exact_size(vec2(list.width() - 10., ROW), Sense::hover());
                 let icon = if item.directory {
@@ -643,8 +665,7 @@ impl App {
                 } else {
                     glyph::FILE
                 };
-                let inherited = parents(&item.name).any(|parent| self.selected.contains(parent));
-                let mut checked = inherited || self.selected.contains(&item.name);
+                let mut checked = self.selected.contains(&item.name);
                 if checked || response.hovered() {
                     ui.painter().rect_filled(
                         row,
@@ -655,7 +676,7 @@ impl App {
                 // The whole name and size are a target, even with a small checkbox.
                 let entry = ui.interact(
                     Rect::from_min_max(row.min + vec2(28., 0.), row.max),
-                    ui.auto_id_with(("entry", i)),
+                    ui.auto_id_with(("entry", &item.name)),
                     Sense::click(),
                 );
                 #[cfg(windows)]
@@ -664,13 +685,34 @@ impl App {
                 if let Some(point) = drag::release(&entry) {
                     dropped = Some((point, (!checked).then(|| item.name.clone())));
                 }
-                let clicked = !inherited && entry.on_hover_text(&item.name).clicked();
+                // egui counts rapid clicks across different rows too.
+                if entry.clicked() {
+                    click = Some(entry.id);
+                }
+                if item.directory {
+                    let double_click = (entry.double_clicked() || entry.triple_clicked())
+                        && self.folder.last_click == Some(entry.id);
+                    let arrow = button(
+                        ui,
+                        rect(row.right() - 32., row.top(), 30., ROW),
+                        glyph::CARET_RIGHT,
+                        "",
+                        Tone::Plain,
+                    )
+                    .on_hover_text("Open folder");
+                    if double_click || arrow.clicked() {
+                        open = Some(item.name.clone());
+                    }
+                }
+                let clicked = if item.directory {
+                    entry.on_hover_text(format!("{name}\nDouble-click to open folder"))
+                } else {
+                    entry.on_hover_text(name)
+                }
+                .clicked();
                 let area =
                     Rect::from_center_size(row.left_center() + vec2(17., 0.), vec2(22., ROW));
                 let mut cell = ui.new_child(UiBuilder::new().max_rect(area).id_salt(("select", i)));
-                if inherited {
-                    cell.disable();
-                }
                 if clicked {
                     checked = !checked;
                 }
@@ -681,7 +723,7 @@ impl App {
                 {
                     change = Some((item.name.clone(), checked));
                 }
-                self.name_cell(ui, rect(32., row.top(), split - 40., ROW), icon, &item.name);
+                self.name_cell(ui, rect(32., row.top(), split - 40., ROW), icon, name);
                 if !item.directory {
                     ui.painter().text(
                         row.right_center() - vec2(10., 0.),
@@ -697,10 +739,11 @@ impl App {
         if let Some((point, member)) = dropped {
             self.resolve_drop(ctx, point, member);
         }
-        if let Some((name, checked)) = change {
+        if let Some(path) = open {
+            self.navigate(path);
+        } else if let Some((name, checked)) = change {
+            self.folder.last_click = click;
             if checked {
-                let prefix = format!("{name}/");
-                self.selected.retain(|s| !s.starts_with(&prefix));
                 self.selected.insert(name);
             } else {
                 self.selected.remove(&name);
@@ -927,8 +970,7 @@ impl App {
                 }
             }
         } else {
-            let encrypted =
-                self.protection.is_some() || self.contents.iter().any(|entry| entry.encrypted);
+            let encrypted = self.protection.is_some() || self.folder.encrypted;
             self.password_field(ui, ctx, rect(12., y, 312., 28.), encrypted);
             if betlog {
                 label(ui, pos2(340., y + 14.), "Device", bold(13.), palette.text);
@@ -1001,6 +1043,8 @@ impl App {
             (glyph::PACKAGE, "Create archive", Action::Create)
         } else if !self.selected.is_empty() {
             (glyph::DOWNLOAD_SIMPLE, "Extract selected", Action::Extract)
+        } else if !self.folder.path.is_empty() {
+            (glyph::DOWNLOAD_SIMPLE, "Extract folder", Action::Extract)
         } else {
             (glyph::DOWNLOAD_SIMPLE, "Extract all", Action::Extract)
         };
@@ -1150,6 +1194,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     fn frame(ctx: &Context, app: &mut App, events: Vec<Event>) -> FullOutput {
         let input = RawInput {
@@ -1187,14 +1232,91 @@ mod tests {
     }
 
     #[test]
+    fn browse_one_level_at_a_time_and_go_back() {
+        let ctx = Context::default();
+        ui::setup(&ctx);
+        let mut app = App {
+            archive: Some("backup.7z".into()),
+            extracting: true,
+            ..Default::default()
+        };
+        let entries: Vec<_> = [
+            "readme",
+            "photos/trip/scene.jpg",
+            "photos/day.jpg",
+            "photos/trip",
+            "photos",
+            "empty",
+            "photos2/day.jpg",
+        ]
+        .into_iter()
+        .map(|name| Entry {
+            name: name.into(),
+            directory: matches!(name, "photos/trip" | "photos" | "empty"),
+            size: None,
+            encrypted: name.ends_with(".jpg"),
+        })
+        .collect();
+        let names = |app: &App| {
+            (0..app.folder.len())
+                .map(|i| folder::label(app.folder.item(&app.contents, i)).to_owned())
+                .collect::<Vec<_>>()
+        };
+        app.update_listing(entries.clone());
+        assert_eq!(names(&app), ["photos", "empty", "photos2", "readme"]);
+        app.search = "photos".into();
+        for _ in 0..2 {
+            click(&ctx, &mut app, pos2(110., 121.));
+        }
+        assert_eq!(app.folder.path, "photos");
+        assert!(app.selected.is_empty() && app.search.is_empty());
+        assert_eq!(names(&app), ["trip", "day.jpg"]);
+        click(&ctx, &mut app, pos2(424., 63.));
+        assert_eq!(
+            app.selected,
+            HashSet::from(["photos/trip".into(), "photos/day.jpg".into()])
+        );
+        click(&ctx, &mut app, pos2(MIN_SIZE.x - 26., 121.));
+        assert_eq!(names(&app), ["scene.jpg"]);
+        assert!(app.selected.is_empty());
+        assert_eq!(
+            app.extraction_paths(),
+            HashSet::from(["photos/trip".into()])
+        );
+        app.update_listing(entries);
+        assert_eq!(app.folder.path, "photos/trip");
+        let back = || {
+            vec![Event::Key {
+                key: Key::Backspace,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]
+        };
+        frame(&ctx, &mut app, back());
+        assert_eq!(app.folder.path, "photos");
+        click(&ctx, &mut app, pos2(22., 63.));
+        assert_eq!(app.folder.path, "");
+        click(&ctx, &mut app, pos2(MIN_SIZE.x - 26., 145.));
+        assert_eq!(app.folder.path, "empty");
+        assert!(names(&app).is_empty());
+        app.update_listing(vec![]);
+        assert_eq!(app.folder.path, "");
+    }
+
+    #[test]
     fn select_all_respects_filter_folder_checks_and_text_focus() {
         let ctx = Context::default();
         ui::setup(&ctx);
         let mut app = App {
             archive: Some("test.zip".into()),
             extracting: true,
-            loaded: true,
-            contents: ["a/notes.txt", "a", "b.png", "b.txt"]
+            search: "TXT".into(),
+            ..Default::default()
+        };
+        app.update_listing(
+            ["a/notes.txt", "a", "b.png", "b.txt"]
                 .map(|name| Entry {
                     name: name.into(),
                     directory: name == "a",
@@ -1202,9 +1324,7 @@ mod tests {
                     encrypted: false,
                 })
                 .into(),
-            search: "TXT".into(),
-            ..Default::default()
-        };
+        );
         let shortcut = || {
             vec![Event::Key {
                 key: Key::A,
@@ -1223,7 +1343,7 @@ mod tests {
         click(&ctx, &mut app, pos2(424., 63.));
         assert_eq!(
             app.selected,
-            HashSet::from(["a/notes.txt".into(), "b.txt".into(), "b.png".into()])
+            HashSet::from(["b.txt".into(), "b.png".into()])
         );
         app.search.clear();
         frame(&ctx, &mut app, shortcut());
@@ -1231,7 +1351,7 @@ mod tests {
             app.selected,
             HashSet::from(["a".into(), "b.txt".into(), "b.png".into()])
         );
-        click(&ctx, &mut app, pos2(100., 145.));
+        click(&ctx, &mut app, pos2(100., 121.));
         assert_eq!(app.selected.len(), 2);
         assert!(!app.selected.contains("a"));
         app.password.push_str("test");
@@ -1320,18 +1440,20 @@ mod tests {
         click(&ctx, &mut app, pos2(170., 22.));
         assert!(app.extracting);
         app.archive = Some("test.zip".into());
-        app.loaded = true;
-        app.contents = ["notes", "notes/book.txt", "image.png"]
-            .map(|name| Entry {
-                name: name.into(),
-                size: None,
-                directory: name == "notes",
-                encrypted: false,
-            })
-            .into();
+        app.update_listing(
+            ["notes", "notes/book.txt", "image.png"]
+                .map(|name| Entry {
+                    name: name.into(),
+                    size: None,
+                    directory: name == "notes",
+                    encrypted: false,
+                })
+                .into(),
+        );
         click(&ctx, &mut app, pos2(100., 121.));
         assert!(app.selected.contains("notes"));
-        click(&ctx, &mut app, pos2(100., 145.));
+        assert_eq!(app.folder.len(), 2);
+        assert_eq!(app.folder.item(&app.contents, 1).name, "image.png");
         assert_eq!(app.selected.len(), 1);
         app.search = "png".into();
         click(&ctx, &mut app, pos2(17., 121.));

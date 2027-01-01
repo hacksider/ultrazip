@@ -1,4 +1,4 @@
-# UltraZip 1.0.1
+# UltraZip 1.1.0
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -47,7 +47,8 @@ UltraZip follows the Windows app mode and accent color. Change either in **Setti
 
 - **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt ZIP, RAR, 7z or BETLOG.
 - **Extract** — Drop an archive onto the window or press **Ctrl+O**. UltraZip asks for a password before showing a protected archive and asks again when you extract or test encrypted files. If filenames are public, UltraZip checks an encrypted file in memory before showing the list. Explorer’s **Extract to** asks once and goes straight to extraction. Press **Enter** to continue or **Esc** to cancel. Choose **Unlock** to try opening again.
-- **Choose files** — Click a row or its checkbox to select a file or folder. Use **Select all** or press **Ctrl+A** in the archive list to check every entry matching the current filter, including rows off screen. Existing selections stay checked. **Deselect** clears the selection. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the whole archive.
+- **Browse folders** — The list shows only the current folder’s immediate contents. Double-click a folder or click its right arrow to open it. Use the up arrow or **Backspace** to return to its parent. Changing folders clears the filter and selection.
+- **Choose files** — Click a row or its checkbox to select an item. **Select all** or **Ctrl+A** checks all matching items in the current folder, including rows off screen. Existing selections stay checked. **Deselect** clears the selection. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the whole archive at the top level and **Extract folder** restores just the current folder when browsing inside it. Extracted items keep their archive paths.
 - **Passwords** — Right-click a password field and choose **Paste** or **Select all**. While editing text, **Ctrl+A** selects the text in that field.
 - **Test** decodes and checks the archive without creating output files. **Show folder** opens the destination after a successful operation.
 - **Track progress** in the bottom bar, or use **Cancel** to stop a running job. The droplet marks .betlog files in both views. A small lock on the droplet means that entry is encrypted inside the open archive.
@@ -56,7 +57,7 @@ Dropping one recognized archive into an empty window opens it. To put an existin
 
 ### Drag to a folder
 
-- **From UltraZip to Explorer** — Drag **Create archive**, **Extract all** or **Extract selected** onto a folder icon or empty space in an open File Explorer folder. Dragging a Create row compresses the whole input list. In Extract, drag an unchecked row for just that entry or a checked row for the checked group. Press **Esc** to cancel the drag.
+- **From UltraZip to Explorer** — Drag **Create archive**, **Extract all**, **Extract folder** or **Extract selected** onto a folder icon or empty space in an open File Explorer folder. Dragging a Create row compresses the whole input list. In Extract, drag an unchecked row for just that entry or a checked row for the checked group. Press **Esc** to cancel the drag.
 - **From Explorer to UltraZip** — After adding inputs or opening an archive, drop one folder on **Save as** or **Extract to** to change the destination. Drop it directly on the action button to start there. In Create, dropping folders on the file list still adds them as inputs.
 - **Between Explorer folders** — With the Explorer menu installed, drag with the **right mouse button**, release over the destination and choose **UltraZip**. Pick a format to compress, or drag one archive and choose **Extract to**. **Add to archive…** and **Extract files…** let you review settings first.
 
