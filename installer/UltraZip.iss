@@ -85,6 +85,8 @@ Root: HKCU; Subkey: "{code:MenuKey|folder}"; ValueType: string; ValueName: "Mult
 Root: HKCU; Subkey: "{code:MenuKey|folder}"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\assets\ultrazip.ico"",0"; Tasks: explorermenu
 Root: HKCU; Subkey: "{code:MenuKey|folder}"; ValueType: string; ValueName: "NeverDefault"; Tasks: explorermenu
 Root: HKCU; Subkey: "{code:MenuKey|folder}"; Flags: deletekey; Tasks: not explorermenu
+Root: HKCU; Subkey: "{code:MenuKey|drop}"; ValueType: string; ValueData: "{code:MenuClass}"; Tasks: explorermenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "{code:MenuKey|drop}"; Flags: deletekey; Tasks: not explorermenu
 
 ; Use a per-user ProgID. Keep existing handlers, manual icon overrides and
 ; Windows UserChoice intact. Only an unclaimed extension gets a default.
@@ -128,6 +130,8 @@ begin
     Result := Result + 'CLSID\' + MenuClass('')
   else if Param = 'file' then
     Result := Result + '*\shell\UltraZip.Archive'
+  else if Param = 'drop' then
+    Result := Result + 'Directory\shellex\DragDropHandlers\UltraZip'
   else
     Result := Result + 'Directory\shell\UltraZip.Archive';
 end;

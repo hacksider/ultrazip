@@ -1,5 +1,14 @@
 use super::*;
 use std::{fs, path::Path};
+use windows::Win32::{
+    System::Com::IDataObject,
+    UI::{
+        Shell::{BHID_DataObject, CMF_DEFAULTONLY, IContextMenu, IShellExtInit},
+        WindowsAndMessaging::{
+            CreatePopupMenu, DestroyMenu, GetMenuItemCount, GetMenuItemID, GetSubMenu,
+        },
+    },
+};
 use windows::{
     Win32::{
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize},
@@ -63,6 +72,8 @@ fn check_commands() -> Result<()> {
         DllGetClassObject(&CLASS, &IClassFactory::IID, &mut raw).ok()?;
         let factory = IClassFactory::from_raw(raw);
         let root: IExplorerCommand = factory.CreateInstance(None)?;
+        let drop_init: IShellExtInit = factory.CreateInstance(None)?;
+        let drop_menu: IContextMenu = drop_init.cast()?;
         drop(factory);
         assert_eq!(DllCanUnloadNow(), S_FALSE);
         assert_eq!(root.GetFlags()?, ECF_HASSUBCOMMANDS.0 as u32);
@@ -76,6 +87,33 @@ fn check_commands() -> Result<()> {
             (vec![zip.as_path(), document.as_path()], false),
         ] {
             let items = selection(&paths)?;
+            let data: IDataObject = items.BindToHandler(None, &BHID_DataObject)?;
+            let mut target = null_mut();
+            SHParseDisplayName(
+                &HSTRING::from(folder.as_os_str()),
+                None,
+                &mut target,
+                0,
+                None,
+            )?;
+            let result = drop_init.Initialize(Some(target), &data, None);
+            CoTaskMemFree(Some(target.cast()));
+            result?;
+            let popup = CreatePopupMenu()?;
+            let count = if can_extract { 7 } else { 5 };
+            assert_eq!(
+                drop_menu.QueryContextMenu(popup, 0, 80, 99, CMF_DEFAULTONLY),
+                S_OK
+            );
+            assert_eq!(GetMenuItemCount(Some(popup)), 0);
+            assert_eq!(
+                drop_menu.QueryContextMenu(popup, 0, 80, 99, 0),
+                HRESULT(count)
+            );
+            let submenu = GetSubMenu(popup, 0);
+            assert_eq!(GetMenuItemCount(Some(submenu)), count);
+            assert_eq!(GetMenuItemID(submenu, 0), 80);
+            DestroyMenu(popup)?;
             assert_eq!(string(root.GetTitle(&items)?), "UltraZip");
             assert_eq!(root.GetState(&items, false)?, ECS_ENABLED.0 as u32);
             assert!(string(root.GetIcon(&items)?).ends_with("ultrazip-desktop.exe\",0"));

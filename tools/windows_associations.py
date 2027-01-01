@@ -69,12 +69,14 @@ class Registration:
         self.open_with = self.ext + r"\OpenWithProgids"
         self.menu_keys = [suffix + "\\" + kind + r"\shell\UltraZip.Archive" for kind in ("*", "Directory")]
         self.handler = suffix + "\\CLSID\\" + MENU_CLASS
+        self.drop_handler = suffix + r"\Directory\shellex\DragDropHandlers\UltraZip"
 
     def check_menu(self, version, enabled=True):
         server = self.handler + r"\InprocServer32"
         dll = self.directory / f"UltraZip-{version}-explorer.dll"
         require(value(server), str(dll) if enabled else None)
         require(value(server, "ThreadingModel"), "Apartment" if enabled else None)
+        require(value(self.drop_handler), MENU_CLASS if enabled else None)
         icon = f'"{self.directory / "assets" / "ultrazip.ico"}",0'
         for key in self.menu_keys:
             for name, expected in [("MUIVerb", "UltraZip"), ("Icon", icon),
@@ -129,7 +131,7 @@ class Registration:
     def cleanup(self):
         # Only keys with a newly generated test suffix, never real associations.
         suffix = self.directory.name
-        for key in [self.handler + r"\InprocServer32", self.handler, *self.menu_keys]:
+        for key in [self.handler + r"\InprocServer32", self.handler, self.drop_handler, *self.menu_keys]:
             while key.startswith(suffix + "\\"):
                 try:
                     winreg.DeleteKey(winreg.HKEY_CURRENT_USER, CLASSES + key)

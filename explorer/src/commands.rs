@@ -1,4 +1,6 @@
 use super::{CLASS, DllGetClassObject, ModuleRef};
+mod drop_menu;
+use drop_menu::DropMenu;
 use std::{
     ffi::OsString,
     os::windows::ffi::OsStringExt,
@@ -10,6 +12,7 @@ use std::{
     },
 };
 use ultrazip::explorer::{Command, MAX_SELECTED_PATHS, pass_selection};
+use windows::Win32::UI::Shell::{IContextMenu, IShellExtInit};
 use windows::{
     Win32::{
         Foundation::{E_FAIL, E_INVALIDARG, E_NOTIMPL, E_POINTER, HMODULE, S_FALSE, S_OK},
@@ -110,11 +113,12 @@ impl Selection {
 // labels. Never use this cache to launch the app or retain COM pointers.
 type Context = Arc<Mutex<Option<Selection>>>;
 
-#[implement(IExplorerCommand)]
+#[implement(IExplorerCommand, IShellExtInit, IContextMenu)]
 pub(super) struct Menu {
     _module: ModuleRef,
     command: Option<Command>,
     context: Context,
+    drop_menu: std::cell::RefCell<Option<DropMenu>>,
 }
 
 impl Menu {
@@ -123,6 +127,7 @@ impl Menu {
             _module: ModuleRef::acquire(),
             command: None,
             context: Context::default(),
+            drop_menu: Default::default(),
         }
     }
 
@@ -170,26 +175,7 @@ impl IExplorerCommand_Impl for Menu_Impl {
 
     fn Invoke(&self, items: Ref<IShellItemArray>, _: Ref<IBindCtx>) -> Result<()> {
         let command = self.command.ok_or(E_NOTIMPL)?;
-        let items = items.ok()?;
-        let selected = Selection::read(items)?;
-        if !selected.visible(command) || selected.count as usize > MAX_SELECTED_PATHS {
-            return Err(E_INVALIDARG.into());
-        }
-        let exe = desktop()?;
-        let mut app = process::Command::new(&exe);
-        // Use absolute filenames and the OS argument encoder, never a command
-        // interpreter. A path with quotes, '&' or '%' cannot change the action.
-        app.current_dir(exe.parent().ok_or(E_FAIL)?)
-            .arg(command.argument());
-        let mut paths = vec![selected.first];
-        for index in 1..selected.count {
-            // SAFETY: the index is in the array reported by GetCount.
-            let item = unsafe { items.GetItemAt(index)? };
-            paths.push(path_of(&item)?);
-        }
-        pass_selection(&mut app, paths)?;
-        app.spawn()?;
-        Ok(())
+        launch(command, items.ok()?, None)
     }
 
     fn GetFlags(&self) -> Result<u32> {
@@ -207,6 +193,35 @@ impl IExplorerCommand_Impl for Menu_Impl {
         }
         Ok(Commands::at(self.context.clone(), 0))
     }
+}
+
+fn launch(
+    command: Command,
+    items: &IShellItemArray,
+    folder: Option<&std::path::Path>,
+) -> Result<()> {
+    let selected = Selection::read(items)?;
+    if !selected.visible(command) || selected.count as usize > MAX_SELECTED_PATHS {
+        return Err(E_INVALIDARG.into());
+    }
+    let exe = desktop()?;
+    let mut app = process::Command::new(&exe);
+    // Use absolute filenames and the OS argument encoder, never a command
+    // interpreter. A path with quotes, '&' or '%' cannot change the action.
+    app.current_dir(exe.parent().ok_or(E_FAIL)?)
+        .arg(command.argument());
+    if let Some(folder) = folder {
+        app.arg(ultrazip::explorer::DESTINATION_FOLDER).arg(folder);
+    }
+    let mut paths = vec![selected.first];
+    for index in 1..selected.count {
+        // SAFETY: the index is in the array reported by GetCount.
+        let item = unsafe { items.GetItemAt(index)? };
+        paths.push(path_of(&item)?);
+    }
+    pass_selection(&mut app, paths)?;
+    app.spawn()?;
+    Ok(())
 }
 
 #[implement(IEnumExplorerCommand)]
@@ -250,6 +265,7 @@ impl IEnumExplorerCommand_Impl for Commands_Impl {
                 _module: ModuleRef::acquire(),
                 command: Some(Command::ALL[(start + offset) as usize]),
                 context: self.context.clone(),
+                drop_menu: Default::default(),
             };
             // SAFETY: COM provides space for count interface pointers. The
             // destination may be uninitialized. Transfer one reference per item.

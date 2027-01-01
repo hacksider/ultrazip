@@ -114,17 +114,27 @@ fn archive_stem(first: &Path, directory: bool, multiple: bool, format: Format) -
 /// to replace a file created after this check.
 pub fn suggested_archive(paths: &[PathBuf], format: Format) -> Option<PathBuf> {
     let first = paths.first()?;
+    suggested_archive_in(paths, format, first.parent()?)
+}
+
+pub fn suggested_archive_in(paths: &[PathBuf], format: Format, folder: &Path) -> Option<PathBuf> {
+    let first = paths.first()?;
     let stem = archive_stem(first, first.is_dir(), paths.len() > 1, format);
-    let suffix = format.suffix();
-    let mut output = first.with_file_name(format!("{stem}.{suffix}"));
+    Some(available_archive(folder, &stem, format.suffix()))
+}
+
+pub fn available_archive(folder: &Path, stem: &str, suffix: &str) -> PathBuf {
+    let mut output = folder.join(format!("{stem}.{suffix}"));
     for n in 1..10_000 {
         if !output.exists() {
             break;
         }
-        output = first.with_file_name(format!("{stem} ({n}).{suffix}"));
+        output = folder.join(format!("{stem} ({n}).{suffix}"));
     }
-    Some(output)
+    output
 }
+
+pub const DESTINATION_FOLDER: &str = "--destination-folder";
 
 /// Large Explorer selections can exceed CreateProcessW's 32,767 UTF-16 units.
 /// Use an inherited, delete-on-close file handle for those launches. Names are

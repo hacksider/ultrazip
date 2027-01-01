@@ -3332,7 +3332,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ultrazip"
-version = "0.9.4"
+version = "1.0.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -3376,7 +3376,7 @@ dependencies = [
 
 [[package]]
 name = "ultrazip-explorer"
-version = "0.9.4"
+version = "1.0.0"
 dependencies = [
  "tempfile",
  "ultrazip",

@@ -1,8 +1,17 @@
 use super::*;
+use drag::FolderTarget;
 
 const TOOLBAR: f32 = 44.;
 const STATUS: f32 = 32.;
 const ROW: f32 = 24.;
+
+pub(super) fn output_row(full: Rect) -> Rect {
+    rect(0., full.bottom() - STATUS - 44., full.width(), 44.)
+}
+
+pub(super) fn action_rect(full: Rect) -> Rect {
+    rect(full.right() - 164., output_row(full).top() + 5., 152., 30.)
+}
 
 fn betlog_file(title: &str, icon: &str) -> bool {
     icon != glyph::FOLDER
@@ -122,13 +131,21 @@ impl App {
         let body = rect(0., TOOLBAR, full.width(), options.top() - TOOLBAR);
         ui.painter().rect_filled(body, 0, palette.surface);
         line(ui, 0., body.top(), body.width());
-        let hover = ui.input(|i| !i.raw.hovered_files.is_empty());
+        let hover = !self.busy() && ui.input(|i| !i.raw.hovered_files.is_empty());
+        let folder_hover = hover
+            && ui.input(|i| match &i.raw.hovered_files[..] {
+                [file] => file.path.as_deref().is_some_and(Path::is_dir),
+                _ => false,
+            });
+        let target = folder_hover
+            .then(|| self.folder_target(full, drag::pointer(&ctx)))
+            .flatten();
         let empty = if self.extracting {
             self.archive.is_none()
         } else {
             self.sources.is_empty()
         };
-        if empty || hover {
+        if empty || (hover && target.is_none()) {
             self.drop_area(ui, &ctx, body, hover);
         } else if self.extracting {
             self.archive_panel(ui, &ctx, body);
@@ -137,6 +154,30 @@ impl App {
         }
         line(ui, 0., options.top(), full.width());
         self.settings(ui, &ctx, options, betlog);
+        if folder_hover {
+            // Windows does not send ordinary pointer moves during an OLE drag.
+            ctx.request_repaint_after(Duration::from_millis(40));
+            let area = if target == Some(FolderTarget::Run) {
+                action_rect(full)
+            } else {
+                let row = output_row(full);
+                Rect::from_min_max(row.min + vec2(4., 6.), row.max - vec2(172., 10.))
+            };
+            ui.painter().rect_filled(area, 4, palette.tint);
+            ui.painter().rect_stroke(
+                area,
+                4,
+                Stroke::new(1_f32, palette.accent),
+                StrokeKind::Inside,
+            );
+            let message = match target {
+                Some(FolderTarget::Run) if self.extracting => "Release to extract",
+                Some(FolderTarget::Run) => "Release to create",
+                Some(FolderTarget::Destination) => "Release to set destination folder",
+                None => "Drop here to set the destination folder",
+            };
+            center(ui, area.center(), message, bold(13.), palette.accent);
+        }
     }
 
     fn toolbar(&mut self, ui: &mut Ui, ctx: &Context, width: f32) {
@@ -346,6 +387,8 @@ impl App {
         let split = (r.width() * 0.45).round();
         let list = self.table_header(ui, r, split);
         let mut remove = None;
+        #[cfg(windows)]
+        let mut dropped = None;
         let mut rows = ui.new_child(UiBuilder::new().id_salt("sources").max_rect(list));
         rows.spacing_mut().item_spacing.y = 0.;
         ScrollArea::vertical().show_rows(&mut rows, ROW, self.sources.len(), |ui, range| {
@@ -361,7 +404,16 @@ impl App {
                 if response.hovered() {
                     ui.painter().rect_filled(row, 0, palette.panel);
                 }
-                response.on_hover_text(path.display().to_string());
+                #[cfg(windows)]
+                if let Some(point) = drag::release(&response.interact(Sense::click_and_drag())) {
+                    dropped = Some(point);
+                }
+                let mut tooltip = path.display().to_string();
+                if cfg!(windows) {
+                    tooltip
+                        .push_str("\nDrag to a File Explorer folder to compress all listed items");
+                }
+                response.on_hover_text(tooltip);
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 self.name_cell(ui, rect(10., row.top(), split - 18., ROW), icon, &name);
                 clipped(
@@ -384,6 +436,10 @@ impl App {
                 }
             }
         });
+        #[cfg(windows)]
+        if let Some(point) = dropped {
+            self.resolve_drop(ui.ctx(), point, None);
+        }
         if let Some(i) = remove {
             self.reset_status();
             self.sources.remove(i);
@@ -519,6 +575,8 @@ impl App {
         let mut rows = ui.new_child(UiBuilder::new().max_rect(list).id_salt("archive-list"));
         rows.spacing_mut().item_spacing.y = 0.;
         let mut change = None;
+        #[cfg(windows)]
+        let mut dropped = None;
         ScrollArea::vertical().show_rows(&mut rows, ROW, n, |ui, range| {
             for i in range {
                 let item = filtered
@@ -552,15 +610,18 @@ impl App {
                     );
                 }
                 // The whole name and size are a target, even with a small checkbox.
-                let clicked = !inherited
-                    && ui
-                        .interact(
-                            Rect::from_min_max(row.min + vec2(28., 0.), row.max),
-                            ui.auto_id_with(("entry", i)),
-                            Sense::click(),
-                        )
-                        .on_hover_text(&item.name)
-                        .clicked();
+                let entry = ui.interact(
+                    Rect::from_min_max(row.min + vec2(28., 0.), row.max),
+                    ui.auto_id_with(("entry", i)),
+                    Sense::click(),
+                );
+                #[cfg(windows)]
+                let entry = entry.interact(Sense::drag());
+                #[cfg(windows)]
+                if let Some(point) = drag::release(&entry) {
+                    dropped = Some((point, (!checked).then(|| item.name.clone())));
+                }
+                let clicked = !inherited && entry.on_hover_text(&item.name).clicked();
                 let area =
                     Rect::from_center_size(row.left_center() + vec2(17., 0.), vec2(22., ROW));
                 let mut cell = ui.new_child(UiBuilder::new().max_rect(area).id_salt(("select", i)));
@@ -589,6 +650,10 @@ impl App {
                 }
             }
         });
+        #[cfg(windows)]
+        if let Some((point, member)) = dropped {
+            self.resolve_drop(ctx, point, member);
+        }
         if let Some((name, checked)) = change {
             if checked {
                 let prefix = format!("{name}/");
@@ -896,15 +961,10 @@ impl App {
         } else {
             (glyph::DOWNLOAD_SIMPLE, "Extract all", Action::Extract)
         };
-        if button(
-            ui,
-            rect(r.right() - 164., r.bottom() - 39., 152., 30.),
-            icon,
-            title,
-            Tone::Primary,
-        )
-        .clicked()
-        {
+        let response = button(ui, action_rect(ui.max_rect()), icon, title, Tone::Primary);
+        #[cfg(windows)]
+        let response = self.drag_output(response, action);
+        if response.clicked() {
             self.start(ctx, action);
         }
     }
@@ -918,6 +978,17 @@ impl App {
             palette.surface,
         );
         line(ui, 0., r.bottom() - STATUS, r.width());
+        #[cfg(windows)]
+        if self.resolving_drop.is_some() {
+            label(
+                ui,
+                pos2(12., y),
+                "Finding destination folder…   Esc to cancel",
+                bold(13.),
+                palette.accent,
+            );
+            return;
+        }
         if let Some(active) = &self.running {
             let (done, total) = active.progress.bytes();
             let fraction = if total > 0 {

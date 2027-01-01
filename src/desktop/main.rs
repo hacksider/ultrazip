@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod authenticator;
+mod drag;
 #[path = "../icon.rs"]
 mod icon;
 mod launcher;
@@ -61,6 +62,8 @@ struct Running {
 struct App {
     #[cfg(windows)]
     accent: Option<theme::desktop::Accent>,
+    #[cfg(windows)]
+    resolving_drop: Option<drag::Pending>,
     extracting: bool,
     sources: Vec<PathBuf>,
     archive: Option<PathBuf>,
@@ -543,6 +546,8 @@ impl eframe::App for App {
             accent.refresh(ctx);
         }
         self.poll(ctx);
+        #[cfg(windows)]
+        self.poll_drop(ctx);
         if !self.busy() {
             let paths: Vec<_> = ctx.input(|i| {
                 i.raw
@@ -552,7 +557,7 @@ impl eframe::App for App {
                     .collect()
             });
             if !paths.is_empty() {
-                self.drop_paths(ctx, paths);
+                self.receive_drop(ctx, paths, drag::pointer(ctx));
             }
             if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::O)) {
                 self.switch(true);

@@ -2,7 +2,7 @@
 //! first, so an existing archive can itself be selected for compression.
 use super::{Action, App, Context, PathBuf};
 use std::ffi::OsString;
-use ultrazip::explorer::{Command, PATHS_STDIN, read_selection};
+use ultrazip::explorer::{Command, DESTINATION_FOLDER, PATHS_STDIN, read_selection};
 
 impl App {
     pub(super) fn launch(&mut self, ctx: &Context, args: impl Iterator<Item = OsString>) {
@@ -13,6 +13,20 @@ impl App {
             return;
         };
         args.next();
+        let folder = if args.peek().is_some_and(|arg| arg == DESTINATION_FOLDER) {
+            args.next();
+            let Some(folder) = args
+                .next()
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute() && p.to_str().is_some() && p.is_dir())
+            else {
+                self.fail("Choose an existing destination folder.");
+                return;
+            };
+            Some(folder)
+        } else {
+            None
+        };
         let paths = if args.peek().is_some_and(|arg| arg == PATHS_STDIN) {
             if args.nth(1).is_some() {
                 self.fail("Unexpected additional filenames after the Explorer selection.");
@@ -39,11 +53,22 @@ impl App {
         if let Some(format) = command.archive_format() {
             self.format = Some(format);
             self.add(paths);
+            if let Some(folder) = folder {
+                self.destination.clear();
+                if !self.set_folder(&folder) {
+                    return;
+                }
+            }
             if command != Command::Add {
                 self.start(ctx, Action::Create);
             }
         } else if paths.len() == 1 && paths[0].is_file() {
             self.load(ctx, paths[0].clone());
+            if let Some(folder) = folder
+                && !self.set_folder(&folder)
+            {
+                return;
+            }
             if command == Command::ExtractTo {
                 // Authenticator archives prompt immediately, other readers
                 // discover encryption while listing the archive.
@@ -157,6 +182,107 @@ mod tests {
         app.add(files[500..].to_vec());
         assert_eq!(app.sources, files);
         assert!(app.destination.ends_with(".betlog"));
+    }
+
+    #[test]
+    fn right_drag_uses_the_target_for_both_quick_and_interactive_commands() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("source.txt");
+        fs::write(&source, "original").unwrap();
+        let folder = temp.path().join("Output & 資料");
+        fs::create_dir(&folder).unwrap();
+        let drop = |cmd: Command, path: &Path, folder: &Path| {
+            let ctx = Context::default();
+            let mut app = App::default();
+            app.launch(
+                &ctx,
+                [
+                    OsString::from(cmd.argument()),
+                    DESTINATION_FOLDER.into(),
+                    folder.as_os_str().to_owned(),
+                    path.as_os_str().to_owned(),
+                ]
+                .into_iter(),
+            );
+            finish(&ctx, &mut app);
+            app
+        };
+        assert!(drop(Command::Zip, &source, &folder.join("missing")).error);
+        let add = drop(Command::Add, &source, &folder);
+        assert_eq!(Path::new(&add.destination), folder.join("source.betlog"));
+        assert!(add.completed.is_none());
+        fs::write(source.with_extension("zip"), "sibling").unwrap();
+        let existing = folder.join("source.zip");
+        fs::write(&existing, "keep").unwrap();
+        let create = drop(Command::Zip, &source, &folder);
+        let archive = folder.join("source (1).zip");
+        assert_eq!(Path::new(&create.destination), archive);
+        assert_eq!(fs::read(&existing).unwrap(), b"keep");
+        assert!(create.completed.is_some(), "{}", create.status);
+        let open = drop(Command::Extract, &archive, temp.path());
+        assert!(open.loaded && open.completed.is_none());
+        let output = temp.path().join("source (1)");
+        assert_eq!(Path::new(&open.destination), output);
+        fs::create_dir(&output).unwrap();
+        let extract = drop(Command::ExtractTo, &archive, temp.path());
+        assert_eq!(
+            fs::read(temp.path().join("source (1) (1)/source.txt")).unwrap(),
+            b"original"
+        );
+        assert!(extract.completed.is_some());
+        assert_eq!(fs::read(source).unwrap(), b"original");
+    }
+
+    #[test]
+    fn folder_drops_distinguish_inputs_destinations_and_actions() {
+        use crate::{MIN_SIZE, workspace};
+        use eframe::egui::{Pos2, Rect};
+        let temp = tempfile::tempdir().unwrap();
+        let input = temp.path().join("input");
+        let output = temp.path().join("output");
+        fs::create_dir(&input).unwrap();
+        fs::create_dir(&output).unwrap();
+        fs::write(input.join("one"), "one").unwrap();
+        fs::write(input.join("two"), "two").unwrap();
+        let ctx = Context::default();
+        let full = Rect::from_min_size(Pos2::ZERO, MIN_SIZE);
+        let _ = ctx.run(
+            RawInput {
+                screen_rect: Some(full),
+                ..Default::default()
+            },
+            |_| {},
+        );
+        let mut app = App::default();
+        app.receive_drop(&ctx, vec![input.clone()], Some(full.center()));
+        app.change_format(Format::TarGz);
+        app.destination = "project.tar.gz".into();
+        fs::write(output.join("project.tar.gz"), "keep").unwrap();
+        app.receive_drop(
+            &ctx,
+            vec![output.clone()],
+            Some(workspace::output_row(full).center()),
+        );
+        assert_eq!(app.sources, [input]);
+        let archive = output.join("project (1).tar.gz");
+        assert_eq!(Path::new(&app.destination), archive);
+        assert!(!archive.exists() && app.running.is_none());
+        let action = Some(workspace::action_rect(full).center());
+        app.receive_drop(&ctx, vec![output.clone()], action);
+        finish(&ctx, &mut app);
+        assert!(archive.is_file(), "{}", app.status);
+        assert_eq!(fs::read(output.join("project.tar.gz")).unwrap(), b"keep");
+        app.load(&ctx, archive);
+        finish(&ctx, &mut app);
+        app.selected.insert("input/two".into());
+        app.receive_drop(&ctx, vec![temp.path().to_owned()], Some(full.center()));
+        assert_eq!(Path::new(&app.destination), temp.path().join("project (1)"));
+        assert!(app.running.is_none());
+        app.receive_drop(&ctx, vec![output.clone()], action);
+        finish(&ctx, &mut app);
+        let restored = output.join("project (1)/input");
+        assert_eq!(fs::read(restored.join("two")).unwrap(), b"two");
+        assert!(!restored.join("one").exists());
     }
 
     #[test]

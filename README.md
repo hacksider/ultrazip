@@ -1,4 +1,4 @@
-# UltraZip 0.9.4
+# UltraZip 1.0.0
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -52,6 +52,14 @@ UltraZip follows the Windows app mode and accent color. Change either in **Setti
 - **Track progress** in the bottom bar, or use **Cancel** to stop a running job. The droplet marks .betlog files in both views. A small lock on the droplet means that entry is encrypted inside the open archive.
 
 Dropping one recognized archive into an empty window opens it. To put an existing archive inside another one, use **Add files**. Outputs must be new files or folders. The folder picker for extraction selects the parent of a new folder. The destination field is editable.
+
+### Drag to a folder
+
+- **From UltraZip to Explorer** — Drag **Create archive**, **Extract all** or **Extract selected** onto a folder icon or empty space in an open File Explorer folder. Dragging a Create row compresses the whole input list. In Extract, drag an unchecked row for just that entry or a checked row for the checked group. Press **Esc** to cancel the drag.
+- **From Explorer to UltraZip** — After adding inputs or opening an archive, drop one folder on **Save as** or **Extract to** to change the destination. Drop it directly on the action button to start there. In Create, dropping folders on the file list still adds them as inputs.
+- **Between Explorer folders** — With the Explorer menu installed, drag with the **right mouse button**, release over the destination and choose **UltraZip**. Pick a format to compress, or drag one archive and choose **Extract to**. **Add to archive…** and **Extract files…** let you review settings first.
+
+Extraction creates a new subfolder inside the target. Compression saves a new archive there. UltraZip numbers conflicting names and leaves the originals in place.
 
 ### Right-click in File Explorer
 
