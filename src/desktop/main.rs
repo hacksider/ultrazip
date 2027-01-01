@@ -55,7 +55,7 @@ fn main() -> eframe::Result {
 
 struct Running {
     action: Action,
-    supplied_password: bool,
+    read_password: Zeroizing<String>,
     start: Instant,
     progress: Arc<Progress>,
     result: Receiver<anyhow::Result<Report>>,
@@ -104,6 +104,8 @@ struct App {
     format: Option<Format>,
     destination: String,
     password: Zeroizing<String>,
+    // Never bind an accepted password to an editable or revealable field.
+    session_password: Zeroizing<String>,
     unlock: Option<password::Prompt>,
     protection: Option<Protection>,
     confirmation: Option<Zeroizing<String>>,
@@ -189,6 +191,7 @@ impl App {
         self.reset_status();
         self.extracting = extracting;
         self.password.zeroize();
+        self.session_password.zeroize();
         self.visible = false;
         self.destination.clear();
         self.search.clear();
@@ -254,6 +257,7 @@ impl App {
         self.unlock = None;
         self.switch(true);
         self.password.zeroize();
+        self.session_password.zeroize();
         self.visible = false;
         self.clear_listing();
         self.destination = ultrazip::extracted_path(&path).display().to_string();
@@ -418,15 +422,19 @@ impl App {
                     .iter()
                     .any(|entry| entry.encrypted && job.selected(&entry.name)),
             };
-            if self.password.is_empty() && (protected || needs_password) {
+            if self.password.is_empty()
+                && self.session_password.is_empty()
+                && (protected || needs_password)
+            {
                 self.ask_password(ctx, action, false);
                 return;
             }
         }
         job.password = if action == Action::Create {
             self.password.clone()
+        } else if self.password.is_empty() {
+            self.session_password.clone()
         } else {
-            // A password authorizes one read operation, including its Authenticator step.
             std::mem::take(&mut self.password)
         };
         self.visible = false;
@@ -452,7 +460,11 @@ impl App {
         let progress = job.progress.clone();
         self.running = Some(Running {
             action,
-            supplied_password: !job.password.is_empty(),
+            read_password: if action == Action::Create {
+                Zeroizing::default()
+            } else {
+                job.password.clone()
+            },
             start: Instant::now(),
             progress,
             result: rx,
@@ -479,7 +491,6 @@ impl App {
             self.close_after_cancel = true;
         }
         let action = running.action;
-        let supplied_password = running.supplied_password;
         let result = match running.result.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => {
@@ -488,7 +499,8 @@ impl App {
             }
             Err(_) => Err(anyhow::anyhow!("The archive engine stopped unexpectedly.")),
         };
-        self.running = None;
+        let password = self.running.take().unwrap().read_password;
+        let supplied_password = !password.is_empty();
         let quick_extract = std::mem::take(&mut self.extract_when_listed);
         let requested = if quick_extract {
             Action::Extract
@@ -531,6 +543,11 @@ impl App {
                     self.clear_listing();
                     self.ask_password(ctx, requested, false);
                     return;
+                }
+                if supplied_password
+                    && (self.protection.is_some() || report.entries.iter().any(|e| e.encrypted))
+                {
+                    self.session_password = password;
                 }
                 let secs = report.elapsed.as_secs_f64();
                 let speed = report.plain_bytes as f64 / MIB as f64 / secs;

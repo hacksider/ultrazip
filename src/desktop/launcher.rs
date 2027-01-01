@@ -444,9 +444,8 @@ mod tests {
         );
         assert!(app.password.is_empty());
         app.start(&ctx, Action::Extract);
-        assert_eq!(app.unlock.as_ref().unwrap().action, Action::Extract);
-        assert!(!Path::new(&app.destination).exists());
-        answer(&ctx, &mut app, "test pass", Key::Enter);
+        assert!(app.unlock.is_none());
+        finish(&ctx, &mut app);
         let output = app.completed.unwrap();
         assert_eq!(
             fs::read(output.join("documents/sample.txt")).unwrap(),
@@ -504,7 +503,7 @@ mod tests {
     }
 
     #[test]
-    fn public_zip_headers_prompt_before_open_and_again_for_each_operation() {
+    fn public_zip_headers_validate_once_then_reuse_for_test_and_extraction() {
         let temp = tempfile::tempdir().unwrap();
         let files = ["a.txt", "b.txt"].map(|name| temp.path().join(name));
         for file in &files {
@@ -527,19 +526,58 @@ mod tests {
         assert_eq!(app.contents.len(), 2);
         assert!(!Path::new(&app.destination).exists());
         app.start(&ctx, Action::Test);
-        assert_eq!(app.unlock.as_ref().unwrap().action, Action::Test);
-        answer(&ctx, &mut app, "test pass", Key::Enter);
+        assert!(app.unlock.is_none());
+        finish(&ctx, &mut app);
         assert!(!app.error && app.password.is_empty());
         let output = temp.path().join("custom");
         app.destination = output.display().to_string();
         app.selected.insert("b.txt".into());
         app.start(&ctx, Action::Extract);
-        assert_eq!(app.unlock.as_ref().unwrap().action, Action::Extract);
-        answer(&ctx, &mut app, "wrong", Key::Enter);
-        assert!(app.unlock.is_some() && !output.exists());
-        answer(&ctx, &mut app, "test pass", Key::Enter);
+        assert!(app.unlock.is_none());
+        finish(&ctx, &mut app);
         assert!(!output.join("a.txt").exists());
         assert_eq!(fs::read(output.join("b.txt")).unwrap(), b"data");
+
+        app.password.push_str("wrong");
+        app.start(&ctx, Action::Test);
+        finish(&ctx, &mut app);
+        assert_eq!(app.unlock.as_ref().unwrap().action, Action::Test);
+        assert!(app.session_password.is_empty());
+        answer(&ctx, &mut app, "test pass", Key::Enter);
+        assert!(!app.error && !app.session_password.is_empty());
+        app.switch(false);
+        assert!(app.session_password.is_empty() && app.password.is_empty());
+    }
+
+    #[test]
+    fn unlocking_is_scoped_to_the_open_archive_even_with_identical_passwords() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("notes");
+        fs::write(&file, "data").unwrap();
+        let ctx = Context::default();
+        crate::ui::setup(&ctx);
+        let mut app = App::default();
+        for filename in ["locked.rar", "other.betlog"] {
+            let archive = temp.path().join(filename);
+            let mut create = Job::new(Action::Create, vec![file.clone()], Some(archive.clone()));
+            create.password.push_str("test pass");
+            create.run().unwrap();
+            app.load(&ctx, archive);
+            finish(&ctx, &mut app);
+            assert!(app.session_password.is_empty() && app.unlock.is_some());
+            answer(&ctx, &mut app, "test pass", Key::Enter);
+            for action in [Action::List, Action::Extract, Action::Test] {
+                app.start(&ctx, action);
+                finish(&ctx, &mut app);
+                assert!(app.unlock.is_none() && !app.error, "{}", app.status);
+                if action == Action::Extract {
+                    assert_eq!(
+                        fs::read(app.completed.as_ref().unwrap().join("notes")).unwrap(),
+                        b"data"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

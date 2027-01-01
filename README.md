@@ -1,4 +1,4 @@
-# UltraZip 1.3.0
+# UltraZip 1.3.1
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -49,7 +49,7 @@ UltraZip follows the Windows app mode and accent color. Change either in **Setti
 
 - **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt ZIP, RAR, 7z or BETLOG.
 - **Split into volumes** — In **Create**, choose **RAR** and set the maximum size of each part to **100 MB**, **500 MB**, **1 GB**, **2 GB**, **4 GB** or **Custom**. The default is **Off**. With splitting enabled, saving as `backup.rar` produces `backup.part1.rar`, `backup.part2.rar` and so on. If the compressed data fits in one part, you get just `backup.part1.rar`. Keep the parts together and open the first one to browse, test or extract the set.
-- **Extract** — Drop an archive onto the window or press **Ctrl+O**. UltraZip asks for a password before showing a protected archive and asks again when you extract or test encrypted files. If filenames are public, UltraZip checks an encrypted file in memory before showing the list. Explorer’s **Extract to** asks once and goes straight to extraction. Press **Enter** to continue or **Esc** to cancel. Choose **Unlock** to try opening again.
+- **Extract** — Drop an archive onto the window or press **Ctrl+O**. Enter the password once to unlock it. UltraZip keeps the password in memory for browsing, testing and extraction until you clear the archive, open another archive, switch to Create or close the app. If a file needs a different password, UltraZip prompts again. If filenames are public, UltraZip checks an encrypted file in memory before showing the list. Explorer’s **Extract to** goes straight to extraction. Press **Enter** to continue or **Esc** to cancel. Choose **Unlock** to try opening again.
 - **Browse folders** — The list shows only the current folder’s immediate contents. Double-click a folder or click its right arrow to open it. Use the up arrow or **Backspace** to return to its parent. Changing folders clears the filter and selection.
 - **Choose files** — Click a row or its checkbox to select an item. **Select all** or **Ctrl+A** checks all matching items in the current folder, including rows off screen. Existing selections stay checked. **Deselect** clears the selection. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the whole archive at the top level and **Extract folder** restores just the current folder when browsing inside it. Extracted items keep their archive paths.
 - **Passwords** — Right-click a password field and choose **Paste** or **Select all**. While editing text, **Ctrl+A** selects the text in that field.
@@ -147,7 +147,7 @@ Solid mode runs on the CPU. Fast and Balanced use Zstandard levels 1 and 5. Best
 
 1. Choose **BETLOG** in Create and select **Authenticator…** beside Password. Choose **Set up Authenticator**. Pair Google Authenticator or another [TOTP app](https://datatracker.ietf.org/doc/html/rfc6238) using the QR code or manual setup key.
 2. **Save the separate recovery key offline** before confirming the six-digit code. It is shown once. Anyone holding it can restore the profile, including the phone setup key. Keep it separate from the password and archive. If you copy it, consider clipboard history and syncing.
-3. With **Authenticator on**, set the archive password and create the backup. Supply the password and current code when opening, testing or extracting it. The code changes every 30 seconds. Keep both clocks in sync. The verifier accepts one adjacent time step on either side.
+3. With **Authenticator on**, set the archive password and create the backup. Supply the password and current code when opening it. The desktop app reuses the password for the open archive and still asks for the current code when testing or extracting. The code changes every 30 seconds. Keep both clocks in sync. The verifier accepts one adjacent time step on either side.
 4. On another PC or after losing your phone, select **Authenticator → Restore from a recovery key**, enter the recovery key, pair a phone if necessary and verify its code. Restoring makes that profile the default for new archives. Earlier profiles remain available for existing archives.
 
 ~~~powershell

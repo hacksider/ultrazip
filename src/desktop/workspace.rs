@@ -256,6 +256,7 @@ impl App {
             self.visible = false;
             if self.extracting {
                 self.archive = None;
+                self.session_password.zeroize();
                 self.protection = None;
                 self.auth.required = None;
                 self.opened_solid = false;
@@ -951,7 +952,9 @@ impl App {
             "password",
             area,
             &mut self.password,
-            if encrypted {
+            if self.extracting && !self.session_password.is_empty() {
+                "Unlocked"
+            } else if encrypted {
                 "Enter password"
             } else {
                 "Optional"
@@ -1072,6 +1075,8 @@ impl App {
             } else if !betlog {
                 let hint = if !self.selected.is_empty() {
                     "Selected folders include all their files."
+                } else if !self.session_password.is_empty() {
+                    "Clear the archive to forget its password."
                 } else if encrypted {
                     "A password is required for locked files."
                 } else {

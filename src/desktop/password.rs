@@ -28,6 +28,7 @@ impl App {
 
     pub(super) fn ask_password(&mut self, ctx: &Context, action: Action, retry: bool) {
         self.password.zeroize();
+        self.session_password.zeroize();
         self.visible = false;
         self.reset_status();
         self.unlock = Some(Prompt {
