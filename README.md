@@ -1,4 +1,4 @@
-# UltraZip 1.4.0
+# UltraZip 1.4.1
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -224,3 +224,7 @@ The [workflow](https://github.com/hacksider/ultrazip/blob/main/.github/workflows
 The scheduled job skips the build if the version is unchanged or a release has already been published in the current 24-hour window. Each window begins at 23:45, so a build finishing after midnight still belongs to the previous evening. Changes after the cutoff carry over to the next run. GitHub can delay scheduled starts. The workflow creates no commits. It needs GitHub Actions enabled and write access to repository contents for the publish job.
 
 Run **python tools/test_release.py** to test versioning and the daily release rules. After committing, run **python tools/release.py** locally to validate the full app history without publishing.
+
+## License
+
+UltraZip is licensed under the [Apache License 2.0](LICENSE). Third-party components retain their own licenses. The Windows installer and portable ZIP include their notices in **THIRD_PARTY.txt**.

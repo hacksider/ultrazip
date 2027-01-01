@@ -56,6 +56,7 @@ Source: "{#BundleDir}\UltraZip-{#AppVersion}-menu.msix"; DestDir: "{app}"; Flags
 Source: "{#BundleDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\BETLOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\BENCHMARKS.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BundleDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\THIRD_PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\SHA256SUMS.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion

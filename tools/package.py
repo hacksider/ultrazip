@@ -31,7 +31,7 @@ def build_guide(folder, version, files):
         # Stage only the known documentation files, even on repeated builds
         # where the portable folder may contain other files.
         for source in files:
-            if source.suffix not in (".md", ".csv", ".ico", ".png"):
+            if source.name != "LICENSE" and source.suffix not in (".md", ".csv", ".ico", ".png"):
                 continue
             relative = source.relative_to(folder)
             target = staging / relative
@@ -176,7 +176,8 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     files = []
     for source in (binaries / "ultrazip-desktop.exe", binaries / "ultrazip.exe",
-                   ROOT / "README.md", ROOT / "BETLOG.md", ROOT / "BENCHMARKS.md"):
+                   ROOT / "README.md", ROOT / "BETLOG.md", ROOT / "BENCHMARKS.md",
+                   ROOT / "LICENSE"):
         files.append(Path(shutil.copy2(source, folder)))
     dll = folder / f"UltraZip-{version}-explorer.dll"
     files.append(Path(shutil.copy2(binaries / "ultrazip_explorer.dll", dll)))
