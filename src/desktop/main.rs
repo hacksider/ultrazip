@@ -1,6 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod authenticator;
+#[cfg(windows)]
+mod defaults;
 mod drag;
 mod folder;
 #[path = "../icon.rs"]
@@ -65,6 +67,8 @@ struct App {
     accent: Option<theme::desktop::Accent>,
     #[cfg(windows)]
     resolving_drop: Option<drag::Pending>,
+    #[cfg(windows)]
+    preferences: Option<defaults::Settings>,
     extracting: bool,
     sources: Vec<PathBuf>,
     archive: Option<PathBuf>,
@@ -572,6 +576,8 @@ impl eframe::App for App {
         self.confirm_password(ctx);
         self.password_dialog(ctx);
         self.auth_dialog(ctx);
+        #[cfg(windows)]
+        self.settings_dialog(ctx);
         for id in [
             "password",
             "unlock-password",

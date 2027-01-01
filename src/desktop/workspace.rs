@@ -279,11 +279,34 @@ impl App {
         } else {
             format!("{} items", self.sources.len())
         };
-        let count = rect(x, 0., width - x - 12., TOOLBAR);
+        #[cfg(windows)]
+        if button(
+            ui,
+            rect(width - 40., 7., 32., 30.),
+            glyph::GEAR,
+            "",
+            Tone::Plain,
+        )
+        .on_hover_text("Settings · Default app for compressed files")
+        .clicked()
+        {
+            self.preferences = Some(defaults::Settings::new());
+        }
+        let right = if cfg!(windows) { 46. } else { 12. };
+        let count = rect(x, 0., width - x - right, TOOLBAR);
+        let compact = count.width() < 82.;
+        if compact {
+            ui.interact(count, Id::new("item-count"), Sense::hover())
+                .on_hover_text(&description);
+        }
         ui.painter().with_clip_rect(count).text(
             count.right_center(),
             Align2::RIGHT_CENTER,
-            description,
+            if compact {
+                description.split_whitespace().next().unwrap_or_default()
+            } else {
+                &description
+            },
             FontId::proportional(13.),
             palette.muted,
         );
@@ -1212,6 +1235,8 @@ mod tests {
             });
             app.confirm_password(ctx);
             app.password_dialog(ctx);
+            #[cfg(windows)]
+            app.settings_dialog(ctx);
         })
     }
 
@@ -1229,6 +1254,41 @@ mod tests {
         frame(ctx, app, vec![]);
         frame(ctx, app, vec![Event::PointerMoved(pos), event(true)]);
         frame(ctx, app, vec![event(false)])
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn settings_fit_both_toolbars_at_minimum_size() {
+        for extracting in [false, true] {
+            let ctx = Context::default();
+            ui::setup(&ctx);
+            let mut app = App {
+                extracting,
+                ..Default::default()
+            };
+            if extracting {
+                app.archive = Some("backup.zip".into());
+                app.selected.insert("photo".into());
+            }
+            click(&ctx, &mut app, pos2(MIN_SIZE.x - 24., 22.));
+            assert!(app.preferences.is_some() && app.busy());
+            frame(&ctx, &mut app, vec![]);
+            let dialog = ctx.memory(|m| m.area_rect(Id::new("settings"))).unwrap();
+            assert!(Rect::from_min_size(Pos2::ZERO, MIN_SIZE).contains_rect(dialog));
+            frame(
+                &ctx,
+                &mut app,
+                vec![Event::Key {
+                    key: Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+            assert!(!app.busy());
+            assert_eq!(app.selected.contains("photo"), extracting);
+        }
     }
 
     #[test]

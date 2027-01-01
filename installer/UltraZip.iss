@@ -98,6 +98,29 @@ Root: HKCU; Subkey: "Software\Classes\{code:ArchiveExtension}"; ValueType: strin
 Root: HKCU; Subkey: "Software\Classes\{code:ArchiveExtension}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\assets\ultrazip.ico"",0"; Flags: uninsdeletekeyifempty; Check: IconAvailable
 Root: HKCU; Subkey: "Software\Classes\{code:ArchiveExtension}\OpenWithProgids"; ValueType: string; ValueName: "{code:ArchiveClass}"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
 
+; Offer UltraZip as a candidate. Only Windows changes the user's choice.
+Root: HKCU; Subkey: "{code:AppKey|RegisteredApplications}"; ValueType: string; ValueName: "UltraZip"; ValueData: "{code:AppKey|Hacksider\UltraZip\Capabilities}"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "{code:AppKey|Hacksider\UltraZip}"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "{code:AppKey|Hacksider\UltraZip\Capabilities}"; ValueType: string; ValueName: "ApplicationName"; ValueData: "UltraZip"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "{code:AppKey|Hacksider\UltraZip\Capabilities}"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Create, browse, test and extract compressed files and archives."
+Root: HKCU; Subkey: "{code:AppKey|Hacksider\UltraZip\Capabilities}"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: """{app}\ultrazip-desktop.exe"",0"
+Root: HKCU; Subkey: "{code:AppKey|Hacksider\UltraZip\Capabilities\FileAssociations}"; ValueType: string; ValueName: "{code:ArchiveExtension}"; ValueData: "{code:ArchiveClass}"
+
+; Compound TAR names use their outermost suffix in Windows.
+#dim ArchiveTypes[22] {"zip", "rar", "7z", "cab", "tar", "gz", "bz2", "xz", "zst", "lz4", "br", "lzma", "tgz", "tbz", "tbz2", "txz", "tzst", "tlz", "zstd", "zipx", "cbz", "cbr"}
+#define TypeIndex
+#sub RegisterArchive
+  #define Ext ArchiveTypes[TypeIndex]
+  #define ProgId "UltraZip." + Ext
+Root: HKCU; Subkey: "{code:AppKey|Hacksider\UltraZip\Capabilities\FileAssociations}"; ValueType: string; ValueName: ".{#Ext}"; ValueData: "{#ProgId}"
+Root: HKCU; Subkey: "{code:AppKey|Classes\{#ProgId}}"; ValueType: string; ValueData: "UltraZip {#UpperCase(Ext)} archive"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "{code:AppKey|Classes\{#ProgId}\DefaultIcon}"; ValueType: string; ValueData: """{app}\assets\ultrazip.ico"",0"
+Root: HKCU; Subkey: "{code:AppKey|Classes\{#ProgId}\shell\open\command}"; ValueType: string; ValueData: """{app}\ultrazip-desktop.exe"" ""%1"""
+Root: HKCU; Subkey: "{code:AppKey|Classes\.{#Ext}}"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "{code:AppKey|Classes\.{#Ext}\OpenWithProgids}"; ValueType: string; ValueName: "{#ProgId}"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+#endsub
+#for {TypeIndex = 0; TypeIndex < DimOf(ArchiveTypes); TypeIndex++} RegisterArchive
+
 [Run]
 Filename: "{app}\ultrazip-desktop.exe"; Description: "Open UltraZip"; Flags: nowait postinstall skipifsilent; Check: not TestInstall
 
@@ -119,6 +142,14 @@ end;
 function MenuClass(Param: String): String;
 begin
   Result := '{1881ECEB-46A5-4CDF-8DA5-E7A3280823A2}';
+end;
+
+function AppKey(Param: String): String;
+begin
+  Result := 'Software\';
+  if TestInstall then
+    Result := Result + 'Classes\' + ExtractFileName(ExpandConstant('{app}')) + '\';
+  Result := Result + Param;
 end;
 
 function MenuKey(Param: String): String;

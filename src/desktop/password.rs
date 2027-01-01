@@ -17,7 +17,7 @@ pub(super) struct Prompt {
 impl App {
     pub(super) fn busy(&self) -> bool {
         #[cfg(windows)]
-        if self.resolving_drop.is_some() {
+        if self.resolving_drop.is_some() || self.preferences.is_some() {
             return true;
         }
         self.running.is_some()

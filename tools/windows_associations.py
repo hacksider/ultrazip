@@ -11,6 +11,7 @@ TEST_PRODUCT = "UltraZipTest"
 OTHER_APP = "Other.TestReader"
 OTHER_ICON = r"C:\OtherTestReader\custom.ico,0"
 MENU_CLASS = "{1881ECEB-46A5-4CDF-8DA5-E7A3280823A2}"
+ARCHIVE_TYPES = "zip rar 7z cab tar gz bz2 xz zst lz4 br lzma tgz tbz tbz2 txz tzst tlz zstd zipx cbz cbr".split()
 
 
 def check_dll(path):
@@ -70,6 +71,29 @@ class Registration:
         self.menu_keys = [suffix + "\\" + kind + r"\shell\UltraZip.Archive" for kind in ("*", "Directory")]
         self.handler = suffix + "\\CLSID\\" + MENU_CLASS
         self.drop_handler = suffix + r"\Directory\shellex\DragDropHandlers\UltraZip"
+        self.registered = suffix + r"\RegisteredApplications"
+        self.capabilities = suffix + r"\Hacksider\UltraZip\Capabilities"
+        self.classes = suffix + "\\Classes\\"
+
+    def check_defaults(self, installed, custom):
+        """Only inspect the isolated copy of the per-user registration."""
+        def check(key, name, expected):
+            require(value(key, name), expected if installed else None)
+
+        check(self.registered, "UltraZip", CLASSES + self.capabilities)
+        check(self.capabilities, "ApplicationName", "UltraZip")
+        check(self.capabilities, "ApplicationIcon", f'"{self.directory / "ultrazip-desktop.exe"}",0')
+        check(self.capabilities + r"\FileAssociations", self.ext, self.progid)
+        for ext in ARCHIVE_TYPES:
+            progid = "UltraZip." + ext
+            extension = self.classes + "." + ext
+            check(self.capabilities + r"\FileAssociations", "." + ext, progid)
+            check(self.classes + progid + r"\shell\open\command", "",
+                  f'"{self.directory / "ultrazip-desktop.exe"}" "%1"')
+            check(self.classes + progid + r"\DefaultIcon", "", f'"{self.directory / "assets" / "ultrazip.ico"}",0')
+            check(extension + r"\OpenWithProgids", progid, "")
+            require(value(extension), OTHER_APP if custom and ext == "zip" else None)
+        require(value(self.classes + r".zip\OpenWithProgids", OTHER_APP), "" if custom else None)
 
     def check_menu(self, version, enabled=True):
         server = self.handler + r"\InprocServer32"
@@ -104,11 +128,14 @@ class Registration:
         require(verbs, [("*", clsid), ("Directory", clsid)])
 
     def simulate_customization(self):
-        for key, data in [(self.ext, OTHER_APP), (self.icon, OTHER_ICON)]:
+        for key, data in [(self.ext, OTHER_APP), (self.icon, OTHER_ICON), (self.classes + ".zip", OTHER_APP)]:
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, CLASSES + key) as k:
                 winreg.SetValueEx(k, "", 0, winreg.REG_SZ, data)
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, CLASSES + self.classes + r".zip\OpenWithProgids") as k:
+            winreg.SetValueEx(k, OTHER_APP, 0, winreg.REG_SZ, "")
 
     def check_installed(self, custom=False):
+        self.check_defaults(True, custom)
         command = f'"{self.directory / "ultrazip-desktop.exe"}" "%1"'
         icon = f'"{self.directory / "assets" / "ultrazip.ico"}",0'
         require(value(self.ext), OTHER_APP if custom else self.progid)
@@ -121,6 +148,7 @@ class Registration:
             require(query(self.ext, 15).replace('"', ''), icon.replace('"', ''))
 
     def check_removed(self, custom=False):
+        self.check_defaults(False, custom)
         require((self.directory / "ExplorerMenu/AppxManifest.xml").exists(), False)
         require(value(self.progid), None)
         require(value(self.progid + r"\shell\open\command"), None)
@@ -131,7 +159,12 @@ class Registration:
     def cleanup(self):
         # Only keys with a newly generated test suffix, never real associations.
         suffix = self.directory.name
-        for key in [self.handler + r"\InprocServer32", self.handler, self.drop_handler, *self.menu_keys]:
+        defaults = [self.registered, self.capabilities + r"\FileAssociations"]
+        for ext in ARCHIVE_TYPES:
+            defaults.extend([self.classes + "." + ext + r"\OpenWithProgids",
+                             self.classes + "UltraZip." + ext + r"\DefaultIcon",
+                             self.classes + "UltraZip." + ext + r"\shell\open\command"])
+        for key in [self.handler + r"\InprocServer32", self.handler, self.drop_handler, *self.menu_keys, *defaults]:
             while key.startswith(suffix + "\\"):
                 try:
                     winreg.DeleteKey(winreg.HKEY_CURRENT_USER, CLASSES + key)

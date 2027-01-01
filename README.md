@@ -1,4 +1,4 @@
-# UltraZip 1.1.0
+# UltraZip 1.2.0
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -33,6 +33,8 @@ Recipients need UltraZip to open BETLOG. Choose **ZIP** for sharing across apps.
 ## Desktop
 
 Run the Windows **-setup.exe** to install UltraZip for your account. It adds a Start menu entry and offers a desktop shortcut. You can remove it from Installed apps. For a portable copy, extract the ZIP and open **ultrazip-desktop.exe**. The standard packages are unsigned and leave PATH unchanged.
+
+To make UltraZip your default archive app, click the **Settings** gear in either toolbar and choose **Choose defaults in Windows**. In [Windows Default apps](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-default-apps-settings), find UltraZip if needed and confirm each extension you want it to open. The installer offers 23 extensions including **.zip**, **.rar**, **.7z** and **.betlog**. Windows uses the final extension for compound names such as **.tar.gz**. For a portable copy, use **Copy app path**, search for an extension in Default apps and browse to **ultrazip-desktop.exe**.
 
 The installer registers the [infinity droplet](assets/ultrazip.png) as the [Windows Explorer file icon](https://learn.microsoft.com/en-us/windows/win32/shell/how-to-assign-a-custom-icon-to-a-file-type) for **.betlog** and adds UltraZip to **Open with**. If the extension has no handler, double-clicking opens the archive in UltraZip. An existing app choice or custom icon takes precedence. To switch an existing association, select UltraZip as the default from **Open with**. Uninstall removes UltraZip’s registration and preserves later changes. The portable build makes no file associations. Both bundles include **assets/ultrazip.ico**.
 
