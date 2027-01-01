@@ -2,7 +2,11 @@ use super::*;
 use ultrazip::explorer::{available_archive, suggested_archive_in};
 
 #[cfg(windows)]
+mod preview;
+#[cfg(windows)]
 mod shell;
+#[cfg(windows)]
+pub(super) use preview::Preview;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum FolderTarget {
@@ -30,7 +34,7 @@ fn dragging_out_respects_the_row_and_keeps_clicks_separate() {
     let mut app = App::default();
     app.add(files.to_vec());
     let full = Rect::from_min_size(Pos2::ZERO, MIN_SIZE);
-    let drag = |app: &mut App, start: Pos2| {
+    let drag = |app: &mut App, start: Pos2, cancel: bool| {
         let end = pos2(-30000., -30000.);
         let button = |pos, pressed| Event::PointerButton {
             pos,
@@ -38,12 +42,23 @@ fn dragging_out_respects_the_row_and_keeps_clicks_separate() {
             pressed,
             modifiers: Modifiers::NONE,
         };
-        for events in [
+        let escape = Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        for (step, events) in [
             vec![],
             vec![Event::PointerMoved(start), button(start, true)],
             vec![Event::PointerMoved(end)],
+            if cancel { vec![escape] } else { vec![] },
             vec![button(end, false)],
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let mut input = RawInput {
                 screen_rect: Some(full),
                 events,
@@ -59,33 +74,54 @@ fn dragging_out_respects_the_row_and_keeps_clicks_separate() {
                     .frame(Frame::NONE)
                     .show(ctx, |ui| app.workspace(ui, full));
             });
+            if step == 2 {
+                let status = app.dragging.as_ref().unwrap().status();
+                assert!(status.contains(if app.extracting {
+                    "Extract"
+                } else {
+                    "Compress"
+                }));
+            }
         }
+        assert!(app.dragging.is_none());
         assert!(app.running.is_none());
-        app.resolving_drop.take().expect("outgoing drag")
+        app.resolving_drop.take()
     };
     let action = workspace::action_rect(full).center();
-    assert!(drag(&mut app, action).member.is_none());
-    assert!(drag(&mut app, pos2(130., 82.)).member.is_none());
+    assert!(drag(&mut app, action, false).unwrap().member.is_none());
+    assert!(
+        drag(&mut app, pos2(130., 82.), false)
+            .unwrap()
+            .member
+            .is_none()
+    );
     let archive = dir.path().join("sample.zip");
-    Job::new(Action::Create, files.to_vec(), Some(archive.clone()))
-        .run()
-        .unwrap();
+    let mut create = Job::new(Action::Create, files.to_vec(), Some(archive.clone()));
+    create.password.push_str("test pass");
+    create.run().unwrap();
     app.switch(true);
     app.archive = Some(archive);
+    app.session_password.push_str("test pass");
     app.update_listing(
         ["one", "two"]
             .map(|name| Entry {
                 name: name.into(),
                 directory: false,
-                encrypted: false,
+                encrypted: true,
                 size: Some(4),
             })
             .into(),
     );
     app.selected.insert("one".into());
-    assert!(drag(&mut app, action).member.is_none());
-    assert!(drag(&mut app, pos2(120., 121.)).member.is_none());
-    let mut pending = drag(&mut app, pos2(120., 145.));
+    assert!(drag(&mut app, action, false).unwrap().member.is_none());
+    assert!(
+        drag(&mut app, pos2(120., 121.), false)
+            .unwrap()
+            .member
+            .is_none()
+    );
+    assert!(drag(&mut app, pos2(120., 145.), true).is_none());
+    let mut pending = drag(&mut app, pos2(120., 145.), false).unwrap();
     assert_eq!(pending.member.as_deref(), Some("two"));
     assert!(app.selected.contains("one"));
     // Substitute the test folder for the offscreen release.
@@ -102,25 +138,6 @@ fn dragging_out_respects_the_row_and_keeps_clicks_separate() {
         .unwrap();
     assert_eq!(fs::read(dir.path().join("sample/two")).unwrap(), b"test");
     assert!(!dir.path().join("sample/one").exists());
-}
-
-#[cfg(windows)]
-pub(super) fn release(response: &Response) -> Option<Pos2> {
-    let ctx = &response.ctx;
-    if response.dragged_by(PointerButton::Primary) {
-        ctx.set_cursor_icon(CursorIcon::Copy);
-    }
-    if !response.drag_stopped_by(PointerButton::Primary)
-        || ctx.input(|i| i.key_pressed(Key::Escape))
-    {
-        return None;
-    }
-    let pos = ctx.pointer_interact_pos()?;
-    if ctx.content_rect().contains(pos) {
-        return None;
-    }
-    let rect = ctx.input(|i| i.viewport().inner_rect)?;
-    Some((rect.min + pos.to_vec2()) * ctx.pixels_per_point())
 }
 
 pub(super) fn pointer(ctx: &Context) -> Option<Pos2> {
@@ -228,8 +245,8 @@ impl App {
                 } else {
                     "Click to extract here, or drag to a File Explorer folder to extract there"
                 });
-        if let Some(point) = release(&response) {
-            self.resolve_drop(&response.ctx, point, None);
+        if response.drag_started_by(PointerButton::Primary) {
+            self.begin_drag(None);
         }
         response
     }

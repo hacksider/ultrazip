@@ -154,6 +154,8 @@ impl App {
         }
         line(ui, 0., options.top(), full.width());
         self.settings(ui, &ctx, options, betlog);
+        #[cfg(windows)]
+        self.update_drag(&ctx);
         if folder_hover {
             // Windows does not send ordinary pointer moves during an OLE drag.
             ctx.request_repaint_after(Duration::from_millis(40));
@@ -409,7 +411,7 @@ impl App {
         let list = self.table_header(ui, r, split);
         let mut remove = None;
         #[cfg(windows)]
-        let mut dropped = None;
+        let mut dragging = false;
         let mut rows = ui.new_child(UiBuilder::new().id_salt("sources").max_rect(list));
         rows.spacing_mut().item_spacing.y = 0.;
         ScrollArea::vertical().show_rows(&mut rows, ROW, self.sources.len(), |ui, range| {
@@ -426,8 +428,11 @@ impl App {
                     ui.painter().rect_filled(row, 0, palette.panel);
                 }
                 #[cfg(windows)]
-                if let Some(point) = drag::release(&response.interact(Sense::click_and_drag())) {
-                    dropped = Some(point);
+                if response
+                    .interact(Sense::click_and_drag())
+                    .drag_started_by(PointerButton::Primary)
+                {
+                    dragging = true;
                 }
                 let mut tooltip = path.display().to_string();
                 if cfg!(windows) {
@@ -458,8 +463,8 @@ impl App {
             }
         });
         #[cfg(windows)]
-        if let Some(point) = dropped {
-            self.resolve_drop(ui.ctx(), point, None);
+        if dragging {
+            self.begin_drag(None);
         }
         if let Some(i) = remove {
             self.reset_status();
@@ -675,7 +680,7 @@ impl App {
         let mut open = None;
         let mut click = None;
         #[cfg(windows)]
-        let mut dropped = None;
+        let mut dragging = None;
         ScrollArea::vertical().show_rows(&mut rows, ROW, n, |ui, range| {
             for i in range {
                 let item = visible(i);
@@ -706,8 +711,8 @@ impl App {
                 #[cfg(windows)]
                 let entry = entry.interact(Sense::drag());
                 #[cfg(windows)]
-                if let Some(point) = drag::release(&entry) {
-                    dropped = Some((point, (!checked).then(|| item.name.clone())));
+                if entry.drag_started_by(PointerButton::Primary) {
+                    dragging = Some((!checked).then(|| item.name.clone()));
                 }
                 // egui counts rapid clicks across different rows too.
                 if entry.clicked() {
@@ -760,8 +765,8 @@ impl App {
             }
         });
         #[cfg(windows)]
-        if let Some((point, member)) = dropped {
-            self.resolve_drop(ctx, point, member);
+        if let Some(member) = dragging {
+            self.begin_drag(member);
         }
         if let Some(path) = open {
             self.navigate(path);
@@ -1161,6 +1166,16 @@ impl App {
             palette.surface,
         );
         line(ui, 0., r.bottom() - STATUS, r.width());
+        #[cfg(windows)]
+        if let Some(drag) = &self.dragging {
+            clipped(
+                ui,
+                rect(12., y - 14., r.width() - 24., 28.),
+                &drag.status(),
+                palette.text,
+            );
+            return;
+        }
         #[cfg(windows)]
         if self.resolving_drop.is_some() {
             label(

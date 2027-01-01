@@ -86,6 +86,8 @@ struct App {
     #[cfg(windows)]
     resolving_drop: Option<drag::Pending>,
     #[cfg(windows)]
+    dragging: Option<drag::Preview>,
+    #[cfg(windows)]
     preferences: Option<defaults::Settings>,
     extracting: bool,
     sources: Vec<PathBuf>,

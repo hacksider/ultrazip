@@ -1,4 +1,4 @@
-# UltraZip 1.3.1
+# UltraZip 1.3.2
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -61,6 +61,7 @@ Dropping one recognized archive into an empty window opens it. To put an existin
 ### Drag to a folder
 
 - **From UltraZip to Explorer** — Drag **Create archive**, **Extract all**, **Extract folder** or **Extract selected** onto a folder icon or empty space in an open File Explorer folder. Dragging a Create row compresses the whole input list. In Extract, drag an unchecked row for just that entry or a checked row for the checked group. Press **Esc** to cancel the drag.
+- **Check the destination** — A preview follows your pointer outside the window. It shows the action and the filename or item count. Hold over a folder until you see **✓ Drop in** and the folder name. If you see **Can't drop here**, move to a folder or empty space in the folder view. Dropping creates a copy and leaves the originals in place.
 - **From Explorer to UltraZip** — After adding inputs or opening an archive, drop one folder on **Save as** or **Extract to** to change the destination. Drop it directly on the action button to start there. In Create, dropping folders on the file list still adds them as inputs.
 - **Between Explorer folders** — With the Explorer menu installed, drag with the **right mouse button**, release over the destination and choose **UltraZip**. Pick a format to compress, or drag one archive and choose **Extract to**. **Add to archive…** and **Extract files…** let you review settings first.
 
