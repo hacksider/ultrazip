@@ -54,6 +54,7 @@ Source: "{#MenuManifest}"; DestDir: "{app}\ExplorerMenu"; Flags: ignoreversion; 
 Source: "{#BundleDir}\UltraZip-{#AppVersion}-menu.msix"; DestDir: "{app}"; Flags: ignoreversion
 #endif
 Source: "{#BundleDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BundleDir}\GUIDE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\BETLOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\BENCHMARKS.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion

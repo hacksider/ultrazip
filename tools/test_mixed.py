@@ -48,6 +48,17 @@ class MixedComparisonTests(unittest.TestCase):
             self.assertEqual(header[:8], b"\x89PNG\r\n\x1a\n")
             self.assertEqual(struct.unpack_from(">II", header, 16), (2560, 1644))
 
+    def test_readme_zip_summary_matches_measurements(self):
+        readme = (PUBLISHED.parent / "README.md").read_text(encoding="utf-8").replace("**", "")
+        results, version = summarize(read(PUBLISHED / "mixed-zip.csv"), self.digest)
+        self.assertIn(f"UltraZip {version}", readme)
+        for r in results:
+            create, extract, encrypt, decrypt = r.times
+            self.assertIn(f"| {r.app} | {create:.2f} s | {extract:.2f} s | {r.plain / 1e6:.1f} MB |", readme)
+            if r.app == "UltraZip":
+                self.assertIn(f"{encrypt:.2f} s", readme)
+                self.assertIn(f"{decrypt:.2f} s", readme)
+
     def test_means_sizes_and_speed_claims_match_all_measurements(self):
         for native in (False, True):
             rows = read(PUBLISHED / ("mixed-native.csv" if native else "mixed-zip.csv"))

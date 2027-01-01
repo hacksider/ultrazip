@@ -176,7 +176,7 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     files = []
     for source in (binaries / "ultrazip-desktop.exe", binaries / "ultrazip.exe",
-                   ROOT / "README.md", ROOT / "BETLOG.md", ROOT / "BENCHMARKS.md",
+                   ROOT / "README.md", ROOT / "GUIDE.md", ROOT / "BETLOG.md", ROOT / "BENCHMARKS.md",
                    ROOT / "LICENSE"):
         files.append(Path(shutil.copy2(source, folder)))
     dll = folder / f"UltraZip-{version}-explorer.dll"
