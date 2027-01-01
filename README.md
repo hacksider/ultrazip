@@ -1,4 +1,4 @@
-# UltraZip 1.0.0
+# UltraZip 1.0.1
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -47,7 +47,8 @@ UltraZip follows the Windows app mode and accent color. Change either in **Setti
 
 - **Create** — Add files and folders, choose a format and level, check the suggested output, and select **Create archive**. Enter a password twice to encrypt ZIP, RAR, 7z or BETLOG.
 - **Extract** — Drop an archive onto the window or press **Ctrl+O**. UltraZip asks for a password before showing a protected archive and asks again when you extract or test encrypted files. If filenames are public, UltraZip checks an encrypted file in memory before showing the list. Explorer’s **Extract to** asks once and goes straight to extraction. Press **Enter** to continue or **Esc** to cancel. Choose **Unlock** to try opening again.
-- **Choose files** — Click a row or its checkbox to select a file or folder. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the whole archive. Filtering alone never changes the selection.
+- **Choose files** — Click a row or its checkbox to select a file or folder. Use **Select all** or press **Ctrl+A** in the archive list to check every entry matching the current filter, including rows off screen. Existing selections stay checked. **Deselect** clears the selection. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the whole archive.
+- **Passwords** — Right-click a password field and choose **Paste** or **Select all**. While editing text, **Ctrl+A** selects the text in that field.
 - **Test** decodes and checks the archive without creating output files. **Show folder** opens the destination after a successful operation.
 - **Track progress** in the bottom bar, or use **Cancel** to stop a running job. The droplet marks .betlog files in both views. A small lock on the droplet means that entry is encrypted inside the open archive.
 

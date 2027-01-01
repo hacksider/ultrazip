@@ -1,5 +1,6 @@
 use super::*;
 use drag::FolderTarget;
+use std::collections::HashSet;
 
 const TOOLBAR: f32 = 44.;
 const STATUS: f32 = 32.;
@@ -18,6 +19,25 @@ fn betlog_file(title: &str, icon: &str) -> bool {
         && Path::new(title)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("betlog"))
+}
+
+fn parents(name: &str) -> impl Iterator<Item = &str> {
+    name.rmatch_indices('/').map(move |(i, _)| &name[..i])
+}
+
+fn select_all<'a>(selected: &mut HashSet<String>, entries: impl Iterator<Item = &'a Entry>) {
+    // Include earlier selections outside the filter. Only store the roots:
+    // unchecking a folder must also clear every inherited check below it.
+    let names: HashSet<_> = entries
+        .map(|entry| entry.name.as_str())
+        .chain(selected.iter().map(String::as_str))
+        .collect();
+    *selected = names
+        .iter()
+        .copied()
+        .filter(|name| !parents(name).any(|parent| names.contains(parent)))
+        .map(str::to_owned)
+        .collect();
 }
 
 impl App {
@@ -480,7 +500,7 @@ impl App {
     fn archive_panel(&mut self, ui: &mut Ui, ctx: &Context, r: Rect) {
         let palette = colors(ui);
         let path = self.archive.as_ref().unwrap();
-        let file = rect(10., r.top() + 5., r.width() - 248., 28.);
+        let file = rect(10., r.top() + 5., r.width() - 348., 28.);
         self.name_cell(
             ui,
             file,
@@ -559,6 +579,38 @@ impl App {
                 .collect::<Vec<_>>()
         });
         let n = filtered.as_ref().map_or(self.contents.len(), Vec::len);
+        if n > 0 {
+            let select = button(
+                ui,
+                rect(r.right() - 328., r.top() + 5., 96., 28.),
+                glyph::SELECTION_ALL,
+                "Select all",
+                Tone::Plain,
+            )
+            .on_hover_text(if filtered.is_some() {
+                "Select all matching entries (Ctrl+A)"
+            } else {
+                "Select all entries (Ctrl+A)"
+            });
+            let editing = ui.memory(|m| {
+                ["search", "password", "destination"]
+                    .iter()
+                    .any(|id| m.has_focus(Id::new(id)))
+            });
+            if select.clicked()
+                || (ui.is_enabled()
+                    && !self.busy()
+                    && !editing
+                    && !Popup::is_any_open(ctx)
+                    && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)))
+            {
+                if let Some(entries) = &filtered {
+                    select_all(&mut self.selected, entries.iter().copied());
+                } else {
+                    select_all(&mut self.selected, self.contents.iter());
+                }
+            }
+        }
         if n == 0 {
             center(
                 ui,
@@ -591,17 +643,8 @@ impl App {
                 } else {
                     glyph::FILE
                 };
-                let mut checked = self.selected.contains(&item.name);
-                let mut path = item.name.as_str();
-                let mut inherited = false;
-                while let Some((parent, _)) = path.rsplit_once('/') {
-                    if self.selected.contains(parent) {
-                        inherited = true;
-                        break;
-                    }
-                    path = parent;
-                }
-                checked |= inherited;
+                let inherited = parents(&item.name).any(|parent| self.selected.contains(parent));
+                let mut checked = inherited || self.selected.contains(&item.name);
                 if checked || response.hovered() {
                     ui.painter().rect_filled(
                         row,
@@ -1108,29 +1151,155 @@ impl App {
 mod tests {
     use super::*;
 
+    fn frame(ctx: &Context, app: &mut App, events: Vec<Event>) -> FullOutput {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, MIN_SIZE)),
+            events,
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                if app.busy() {
+                    ui.disable();
+                }
+                app.workspace(ui, ui.max_rect());
+                app.footer(ui, ui.max_rect());
+            });
+            app.confirm_password(ctx);
+            app.password_dialog(ctx);
+        })
+    }
+
     fn click(ctx: &Context, app: &mut App, pos: Pos2) {
-        let button = |pressed| Event::PointerButton {
+        mouse_click(ctx, app, pos, PointerButton::Primary);
+    }
+
+    fn mouse_click(ctx: &Context, app: &mut App, pos: Pos2, button: PointerButton) -> FullOutput {
+        let event = |pressed| Event::PointerButton {
             pos,
-            button: PointerButton::Primary,
+            button,
             pressed,
             modifiers: Modifiers::NONE,
         };
-        for events in [
-            vec![],
-            vec![Event::PointerMoved(pos), button(true)],
-            vec![button(false)],
-        ] {
-            let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, MIN_SIZE)),
-                events,
-                ..Default::default()
+        frame(ctx, app, vec![]);
+        frame(ctx, app, vec![Event::PointerMoved(pos), event(true)]);
+        frame(ctx, app, vec![event(false)])
+    }
+
+    #[test]
+    fn select_all_respects_filter_folder_checks_and_text_focus() {
+        let ctx = Context::default();
+        ui::setup(&ctx);
+        let mut app = App {
+            archive: Some("test.zip".into()),
+            extracting: true,
+            loaded: true,
+            contents: ["a/notes.txt", "a", "b.png", "b.txt"]
+                .map(|name| Entry {
+                    name: name.into(),
+                    directory: name == "a",
+                    size: None,
+                    encrypted: false,
+                })
+                .into(),
+            search: "TXT".into(),
+            ..Default::default()
+        };
+        let shortcut = || {
+            vec![Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::CTRL | Modifiers::COMMAND,
+            }]
+        };
+        click(&ctx, &mut app, pos2(530., 63.));
+        frame(&ctx, &mut app, shortcut());
+        assert!(app.selected.is_empty());
+        frame(&ctx, &mut app, vec![Event::Text("txt".into())]);
+        assert_eq!(app.search, "txt");
+        app.selected.insert("b.png".into());
+        click(&ctx, &mut app, pos2(424., 63.));
+        assert_eq!(
+            app.selected,
+            HashSet::from(["a/notes.txt".into(), "b.txt".into(), "b.png".into()])
+        );
+        app.search.clear();
+        frame(&ctx, &mut app, shortcut());
+        assert_eq!(
+            app.selected,
+            HashSet::from(["a".into(), "b.txt".into(), "b.png".into()])
+        );
+        click(&ctx, &mut app, pos2(100., 145.));
+        assert_eq!(app.selected.len(), 2);
+        assert!(!app.selected.contains("a"));
+        app.password.push_str("test");
+        click(&ctx, &mut app, pos2(200., 300.));
+        frame(&ctx, &mut app, shortcut());
+        frame(&ctx, &mut app, vec![Event::Text("new".into())]);
+        assert_eq!(app.password.as_str(), "new");
+        assert_eq!(app.selected.len(), 2);
+    }
+
+    #[test]
+    fn password_context_menu_pastes_into_the_intended_field() {
+        for field in ["password", "confirm-password", "unlock-password"] {
+            let ctx = Context::default();
+            ui::setup(&ctx);
+            let mut app = App::default();
+            match field {
+                "unlock-password" => app.ask_password(&ctx, Action::List, false),
+                "confirm-password" => app.confirmation = Some(Zeroizing::default()),
+                _ => app.visible = true,
+            }
+            let id = Id::new(field);
+            for _ in 0..3 {
+                frame(&ctx, &mut app, vec![]);
+            }
+            let edit = ctx.read_response(id).unwrap();
+            let menu = |app: &mut App, first: bool| {
+                mouse_click(&ctx, app, edit.rect.center(), PointerButton::Secondary);
+                frame(&ctx, app, vec![]);
+                let area = ctx
+                    .memory(|m| m.area_rect(Popup::default_response_id(&edit)))
+                    .unwrap();
+                let y = if first {
+                    area.top() + 14.
+                } else {
+                    area.bottom() - 14.
+                };
+                mouse_click(&ctx, app, pos2(area.center().x, y), PointerButton::Primary)
             };
-            let _ = ctx.run(input, |ctx| {
-                CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
-                    app.workspace(ui, ui.max_rect());
-                    app.footer(ui, ui.max_rect());
-                });
-            });
+            let output = menu(&mut app, true);
+            assert!(
+                output.viewport_output[&ViewportId::ROOT]
+                    .commands
+                    .iter()
+                    .any(|cmd| matches!(cmd, ViewportCommand::RequestPaste)),
+                "{field}"
+            );
+            assert!(ctx.memory(|m| m.has_focus(id)), "{field}");
+            // Supply the native integration's response without touching the user's clipboard.
+            frame(&ctx, &mut app, vec![Event::Paste("old密码".into())]);
+            menu(&mut app, false);
+            let range = || {
+                TextEdit::load_state(&ctx, id)
+                    .unwrap()
+                    .cursor
+                    .char_range()
+                    .unwrap()
+                    .as_sorted_char_range()
+            };
+            assert_eq!(range(), 0..5, "{field}");
+            menu(&mut app, true);
+            frame(&ctx, &mut app, vec![Event::Paste("new".into())]);
+            assert_eq!(range(), 3..3, "{field}");
+            if field == "password" {
+                assert_eq!(app.password.as_str(), "new");
+            } else {
+                assert!(app.password.is_empty());
+            }
         }
     }
 

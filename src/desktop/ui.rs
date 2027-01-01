@@ -227,7 +227,17 @@ pub fn field(
             return hit;
         }
     }
-    ui.place(
+    let password = matches!(id, "password" | "confirm-password" | "unlock-password");
+    // TextEdit moves the caret on any mouse press. Preserve an existing
+    // selection on right-click so Paste can replace the highlighted text.
+    let selection = if password && focus && ui.input(|i| i.pointer.secondary_pressed()) {
+        TextEdit::load_state(ui.ctx(), Id::new(id))
+            .and_then(|state| state.cursor.char_range())
+            .filter(|range| !range.is_empty())
+    } else {
+        None
+    };
+    let response = ui.place(
         input,
         TextEdit::singleline(value)
             .id(Id::new(id))
@@ -238,7 +248,51 @@ pub fn field(
             .margin(0.)
             .vertical_align(Align::Center)
             .desired_width(input.width()),
-    )
+    );
+    if password && response.enabled() {
+        if let Some(range) = selection
+            && response.hovered()
+        {
+            set_selection(&response, range);
+        }
+        response.context_menu(|ui| {
+            ui.set_min_width(128.);
+            if ui
+                .add(Button::new("Paste").shortcut_text("Ctrl+V"))
+                .clicked()
+            {
+                ui.close();
+                response.request_focus();
+                ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste);
+                ui.ctx().request_repaint();
+            }
+            if ui
+                .add_enabled(
+                    !value.is_empty(),
+                    Button::new("Select all").shortcut_text("Ctrl+A"),
+                )
+                .clicked()
+            {
+                ui.close();
+                response.request_focus();
+                set_selection(
+                    &response,
+                    text::CCursorRange::two(
+                        text::CCursor::new(0),
+                        text::CCursor::new(value.chars().count()),
+                    ),
+                );
+            }
+        });
+    }
+    response
+}
+
+fn set_selection(response: &Response, range: text::CCursorRange) {
+    if let Some(mut state) = TextEdit::load_state(&response.ctx, response.id) {
+        state.cursor.set_char_range(Some(range));
+        state.store(&response.ctx, response.id);
+    }
 }
 
 pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, r: Rect, value: &mut T, choices: &[(T, &str)]) {
