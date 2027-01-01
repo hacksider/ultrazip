@@ -3,7 +3,7 @@ use drag::FolderTarget;
 
 const TOOLBAR: f32 = 44.;
 const STATUS: f32 = 32.;
-const ROW: f32 = 24.;
+pub(super) const ROW: f32 = 24.;
 
 pub(super) fn output_row(full: Rect) -> Rect {
     rect(0., full.bottom() - STATUS - 44., full.width(), 44.)
@@ -475,7 +475,7 @@ impl App {
         }
     }
 
-    fn name_cell(&self, ui: &Ui, r: Rect, icon: &str, title: &str) {
+    fn name_cell(&self, ui: &Ui, r: Rect, icon: &str, title: &str) -> Rect {
         let palette = colors(ui);
         let center = r.left_center() + vec2(9., 0.);
         if betlog_file(title, icon) {
@@ -500,7 +500,7 @@ impl App {
             Rect::from_min_max(r.min + vec2(24., 0.), r.max),
             title,
             palette.text,
-        );
+        )
     }
 
     fn archive_panel(&mut self, ui: &mut Ui, ctx: &Context, r: Rect) {
@@ -635,6 +635,10 @@ impl App {
                     .contains(&filter)
             });
         }
+        let mut marquee = self.folder.marquee.take();
+        if search.changed() {
+            marquee = None;
+        }
         let item_at = |index| self.folder.item(&self.contents, index);
         let filtered = (!filter.is_empty()).then(|| {
             self.folder
@@ -689,7 +693,13 @@ impl App {
         let mut click = None;
         #[cfg(windows)]
         let mut dragging = None;
-        ScrollArea::vertical().show_rows(&mut rows, ROW, n, |ui, range| {
+        let background = rows.interact(list, rows.id().with("background"), Sense::click_and_drag());
+        let mut selecting = background.drag_started_by(PointerButton::Primary);
+        let area = ScrollArea::vertical().scroll_source(egui::scroll_area::ScrollSource {
+            drag: false,
+            ..Default::default()
+        });
+        let scroll = area.show_rows(&mut rows, ROW, n, |ui, range| {
             for i in range {
                 let item = visible(i);
                 let name = folder::label(item);
@@ -710,17 +720,21 @@ impl App {
                         if checked { palette.tint } else { palette.panel },
                     );
                 }
-                // The whole name and size are a target, even with a small checkbox.
+                let label = self.name_cell(ui, rect(32., row.top(), split - 40., ROW), icon, name);
+                // Keep a comfortable drag-out target even for very short names.
                 let entry = ui.interact(
                     Rect::from_min_max(row.min + vec2(28., 0.), row.max),
                     ui.auto_id_with(("entry", &item.name)),
-                    Sense::click(),
+                    Sense::click_and_drag(),
                 );
-                #[cfg(windows)]
-                let entry = entry.interact(Sense::drag());
-                #[cfg(windows)]
-                if entry.drag_started_by(PointerButton::Primary) {
-                    dragging = Some((!checked).then(|| item.name.clone()));
+                if entry.drag_started_by(PointerButton::Primary)
+                    && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+                {
+                    selecting = origin.x > (label.right() + 8.).max(row.left() + 144.);
+                    #[cfg(windows)]
+                    if !selecting {
+                        dragging = Some((!checked).then(|| item.name.clone()));
+                    }
                 }
                 // egui counts rapid clicks across different rows too.
                 if entry.clicked() {
@@ -760,7 +774,6 @@ impl App {
                 {
                     change = Some((item.name.clone(), checked));
                 }
-                self.name_cell(ui, rect(32., row.top(), split - 40., ROW), icon, name);
                 if !item.directory {
                     ui.painter().text(
                         row.right_center() - vec2(10., 0.),
@@ -772,6 +785,13 @@ impl App {
                 }
             }
         });
+        if selecting {
+            marquee = marquee::Marquee::start(ui, list, scroll.state.offset.y, &mut self.selected);
+        } else if background.clicked() {
+            self.selected.clear();
+        }
+        self.folder.marquee =
+            marquee.and_then(|drag| drag.update(ui, list, scroll, n, visible, &mut self.selected));
         #[cfg(windows)]
         if let Some(member) = dragging {
             self.begin_drag(member);
@@ -1319,9 +1339,19 @@ mod tests {
     use std::collections::HashSet;
 
     fn frame(ctx: &Context, app: &mut App, events: Vec<Event>) -> FullOutput {
+        frame_with_modifiers(ctx, app, events, Modifiers::NONE)
+    }
+
+    fn frame_with_modifiers(
+        ctx: &Context,
+        app: &mut App,
+        events: Vec<Event>,
+        modifiers: Modifiers,
+    ) -> FullOutput {
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, MIN_SIZE)),
             events,
+            modifiers,
             ..Default::default()
         };
         ctx.run(input, |ctx| {
@@ -1495,6 +1525,123 @@ mod tests {
         assert!(names(&app).is_empty());
         app.update_listing(vec![]);
         assert_eq!(app.folder.path, "");
+    }
+
+    fn primary(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    fn archive_list(names: impl IntoIterator<Item = String>) -> (Context, App) {
+        let ctx = Context::default();
+        ui::setup(&ctx);
+        let mut app = App {
+            archive: Some("test.zip".into()),
+            extracting: true,
+            ..Default::default()
+        };
+        app.update_listing(
+            names
+                .into_iter()
+                .map(|name| Entry {
+                    name,
+                    directory: false,
+                    size: None,
+                    encrypted: false,
+                })
+                .collect(),
+        );
+        frame(&ctx, &mut app, vec![]);
+        (ctx, app)
+    }
+
+    #[test]
+    fn marquee_from_below_selects_all_and_tracks_the_box_when_it_shrinks() {
+        let (ctx, mut app) = archive_list(["folder/file", "one", "two"].map(String::from));
+        let start = pos2(600., 244.);
+        frame(
+            &ctx,
+            &mut app,
+            vec![Event::PointerMoved(start), primary(start, true)],
+        );
+        frame(&ctx, &mut app, vec![Event::PointerMoved(pos2(50., 120.))]);
+        assert_eq!(
+            app.selected,
+            HashSet::from(["folder".into(), "one".into(), "two".into()])
+        );
+        let end = pos2(80., 165.);
+        frame(&ctx, &mut app, vec![Event::PointerMoved(end)]);
+        frame(&ctx, &mut app, vec![primary(end, false)]);
+        assert_eq!(app.selected, HashSet::from(["two".into()]));
+        assert!(app.folder.marquee.is_none());
+        let first = pos2(400., 121.);
+        let left = pos2(90., 121.);
+        frame(
+            &ctx,
+            &mut app,
+            vec![Event::PointerMoved(first), primary(first, true)],
+        );
+        frame_with_modifiers(
+            &ctx,
+            &mut app,
+            vec![Event::PointerMoved(left)],
+            Modifiers::CTRL,
+        );
+        frame(&ctx, &mut app, vec![primary(left, false)]);
+        assert_eq!(app.selected, HashSet::from(["folder".into(), "two".into()]));
+        click(&ctx, &mut app, start);
+        assert!(app.selected.is_empty());
+    }
+
+    #[test]
+    fn marquee_from_row_whitespace_scrolls_through_filtered_rows_and_can_cancel() {
+        let (ctx, mut app) =
+            archive_list((0..24).flat_map(|i| [format!("{i}.txt"), format!("{i}.jpg")]));
+        app.search = "txt".into();
+        app.selected.insert("4.txt".into());
+        frame(&ctx, &mut app, vec![]);
+        let start = pos2(500., 121.);
+        frame(
+            &ctx,
+            &mut app,
+            vec![Event::PointerMoved(start), primary(start, true)],
+        );
+        frame(&ctx, &mut app, vec![Event::PointerMoved(pos2(180., 145.))]);
+        assert_eq!(
+            app.selected,
+            HashSet::from(["0.txt".into(), "1.txt".into()])
+        );
+        frame(
+            &ctx,
+            &mut app,
+            vec![Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        frame(&ctx, &mut app, vec![primary(pos2(180., 145.), false)]);
+        assert_eq!(app.selected, HashSet::from(["4.txt".into()]));
+        let end = pos2(80., 316.);
+        frame(
+            &ctx,
+            &mut app,
+            vec![Event::PointerMoved(start), primary(start, true)],
+        );
+        frame(&ctx, &mut app, vec![Event::PointerMoved(end)]);
+        for _ in 0..80 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        frame(&ctx, &mut app, vec![primary(end, false)]);
+        assert_eq!(app.selected, (0..24).map(|i| format!("{i}.txt")).collect());
+        #[cfg(windows)]
+        assert!(app.dragging.is_none() && app.resolving_drop.is_none());
     }
 
     #[test]

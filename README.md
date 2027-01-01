@@ -1,4 +1,4 @@
-# UltraZip 1.3.4
+# UltraZip 1.4.0
 
 <img align="right" src="assets/ultrazip.png" width="96" alt="UltraZip droplet with a white infinity loop">
 
@@ -51,7 +51,8 @@ UltraZip follows the Windows app mode and accent color. Change either in **Setti
 - **Split into volumes** — In **Create**, choose **RAR** and set the maximum size of each part to **100 MB**, **500 MB**, **1 GB**, **2 GB**, **4 GB** or **Custom**. The default is **Off**. With splitting enabled, saving as `backup.rar` produces `backup.part1.rar`, `backup.part2.rar` and so on. If the compressed data fits in one part, you get just `backup.part1.rar`. Keep the parts together and open the first one to browse, test or extract the set.
 - **Extract** — Drop an archive onto the window or press **Ctrl+O**. Enter the password once to unlock it. UltraZip keeps the password in memory for browsing, testing and extraction until you clear the archive, open another archive, switch to Create or close the app. If a file needs a different password, UltraZip prompts again. If filenames are public, UltraZip checks an encrypted file in memory before showing the list. Explorer’s **Extract here** goes straight to extraction. Press **Enter** to continue or **Esc** to cancel. Choose **Unlock** to try opening again.
 - **Browse folders** — The list shows only the current folder’s immediate contents. Double-click a folder or click its right arrow to open it. Use the up arrow or **Backspace** to return to its parent. Changing folders clears the filter and selection.
-- **Choose files** — Click a row or its checkbox to select an item. **Select all** or **Ctrl+A** checks all matching items in the current folder, including rows off screen. **Deselect** clears the selection. **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the contents of the current folder. Filtering clears hidden checks and **Extract visible** restores only matching items.
+- **Choose files** — Click a row or its checkbox, or drag a selection box from empty space below or to the right of the filenames. Hold near the top or bottom to scroll. Hold **Ctrl** to add to the selection or press **Esc** to cancel. **Select all** or **Ctrl+A** checks all matching items in the current folder, including rows off screen. **Deselect** clears the selection.
+- **Extract files** — **Extract selected** includes everything inside checked folders. With nothing checked, **Extract all** restores the contents of the current folder. Filtering clears hidden checks and **Extract visible** restores only matching items.
 - **Find extracted files** — Windows File Explorer opens the destination and selects the extracted items. Choose **Show in folder** to select them again. UltraZip never opens an extracted file automatically.
 - **Passwords** — Right-click a password field and choose **Paste** or **Select all**. While editing text, **Ctrl+A** selects the text in that field.
 - **Test** decodes and checks the archive without creating output files. After creating an archive, **Show folder** opens its destination.
@@ -61,7 +62,7 @@ Dropping one recognized archive into an empty window opens it. To put an existin
 
 ### Drag to a folder
 
-- **From UltraZip to Explorer** — Drag the Create or Extract button onto a folder icon or empty space in an open File Explorer folder. Dragging a Create row compresses the whole input list. In Extract, drag an unchecked row for just that entry or a checked row for the checked group. Press **Esc** to cancel the drag.
+- **From UltraZip to Explorer** — Drag the Create or Extract button onto a folder icon or empty space in an open File Explorer folder. Dragging a Create row compresses the whole input list. In Extract, drag a filename or icon. Dragging a checked item extracts the whole checked group. Dragging an unchecked item extracts just that entry. Press **Esc** to cancel the drag.
 - **Check the destination** — A preview follows your pointer outside the window. It shows the action and the filename or item count. Hold over a folder until you see **✓ Drop in** and the folder name. If you see **Can't drop here**, move to a folder or empty space in the folder view. Dropping creates a copy and leaves the originals in place.
 - **From Explorer to UltraZip** — After adding inputs or opening an archive, drop one folder on **Save as** or **Extract to** to change the destination. Drop it directly on the action button to start there. In Create, dropping folders on the file list still adds them as inputs.
 - **Between Explorer folders** — With the Explorer menu installed, drag with the **right mouse button**, release over the destination and choose **UltraZip**. Pick a format to compress, or drag one archive and choose **Extract here**. **Add to archive…** and **Extract files…** let you review settings first.

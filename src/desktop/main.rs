@@ -9,6 +9,7 @@ mod folder;
 #[path = "../icon.rs"]
 mod icon;
 mod launcher;
+mod marquee;
 mod password;
 mod theme;
 mod ui;

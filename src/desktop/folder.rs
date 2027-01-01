@@ -11,6 +11,7 @@ pub(super) struct Folder {
     pub bytes: u64,
     pub encrypted: bool,
     pub last_click: Option<Id>,
+    pub marquee: Option<marquee::Marquee>,
 }
 
 impl Folder {

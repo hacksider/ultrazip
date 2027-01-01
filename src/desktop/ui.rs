@@ -86,14 +86,17 @@ pub fn divider(ui: &Ui, x: f32, y: f32, h: f32) {
     ui.painter().vline(x, y..=y + h, Stroke::new(1_f32, c.edge));
 }
 
-pub fn clipped(ui: &Ui, r: Rect, text: &str, color: Color32) {
-    ui.painter().with_clip_rect(r).text(
-        r.left_center(),
-        Align2::LEFT_CENTER,
-        text,
-        FontId::proportional(13.),
-        color,
-    );
+pub fn clipped(ui: &Ui, r: Rect, text: &str, color: Color32) -> Rect {
+    ui.painter()
+        .with_clip_rect(r)
+        .text(
+            r.left_center(),
+            Align2::LEFT_CENTER,
+            text,
+            FontId::proportional(13.),
+            color,
+        )
+        .intersect(r)
 }
 
 #[derive(Clone, Copy)]
