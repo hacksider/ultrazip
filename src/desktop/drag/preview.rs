@@ -86,8 +86,10 @@ impl App {
                 label(Path::new(self.selected.iter().next().unwrap()))
             } else if !self.selected.is_empty() {
                 format!("{} selected items", self.selected.len())
+            } else if !self.search.is_empty() {
+                "visible items".into()
             } else if !self.folder.path.is_empty() {
-                label(Path::new(&self.folder.path))
+                "folder contents".into()
             } else {
                 "entire archive".into()
             };

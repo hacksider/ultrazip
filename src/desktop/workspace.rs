@@ -613,7 +613,7 @@ impl App {
             }
             return;
         }
-        field(
+        let search = field(
             ui,
             "search",
             rect(r.right() - 226., r.top() + 5., 216., 28.),
@@ -626,11 +626,19 @@ impl App {
         let split = r.right() - 118.;
         let list = self.table_header(ui, table, split);
         let filter = self.search.to_lowercase();
+        if search.changed() && !filter.is_empty() {
+            self.selected.retain(|path| {
+                path.rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_lowercase()
+                    .contains(&filter)
+            });
+        }
         let item_at = |index| self.folder.item(&self.contents, index);
         let filtered = (!filter.is_empty()).then(|| {
-            (0..self.folder.len())
-                .map(item_at)
-                .filter(|e| folder::label(e).to_lowercase().contains(&filter))
+            self.folder
+                .matching(&self.contents, &filter)
                 .collect::<Vec<_>>()
         });
         let n = filtered.as_ref().map_or(self.folder.len(), Vec::len);
@@ -1144,8 +1152,8 @@ impl App {
             (glyph::PACKAGE, "Create archive", Action::Create)
         } else if !self.selected.is_empty() {
             (glyph::DOWNLOAD_SIMPLE, "Extract selected", Action::Extract)
-        } else if !self.folder.path.is_empty() {
-            (glyph::DOWNLOAD_SIMPLE, "Extract folder", Action::Extract)
+        } else if !self.search.is_empty() {
+            (glyph::DOWNLOAD_SIMPLE, "Extract visible", Action::Extract)
         } else {
             (glyph::DOWNLOAD_SIMPLE, "Extract all", Action::Extract)
         };
@@ -1465,7 +1473,7 @@ mod tests {
         assert!(app.selected.is_empty());
         assert_eq!(
             app.extraction_paths(),
-            HashSet::from(["photos/trip".into()])
+            Some(HashSet::from(["photos/trip".into()]))
         );
         app.update_listing(entries);
         assert_eq!(app.folder.path, "photos/trip");

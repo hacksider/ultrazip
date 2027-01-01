@@ -140,7 +140,7 @@ fn check_commands() -> Result<()> {
                 assert_eq!(visible[1], "Add to \"tests.betlog\"");
             }
             if paths[0] == archive {
-                assert_eq!(visible[0], "Extract to \"資料\\\"");
+                assert_eq!(visible[0], "Extract here");
             }
             commands.Reset()?;
             commands.Skip(2)?;

@@ -203,7 +203,7 @@ impl App {
         self.search.clear();
         if extracting {
             if let Some(path) = &self.archive {
-                self.destination = extraction::suggest(path, &self.contents);
+                self.destination = extraction::suggest(path);
             }
         } else {
             self.suggest_output();
@@ -266,7 +266,7 @@ impl App {
         self.session_password.zeroize();
         self.visible = false;
         self.clear_listing();
-        self.destination = ultrazip::extracted_path(&path).display().to_string();
+        self.destination = extraction::suggest(&path);
         self.auth.required = ultrazip::auth::required(&path);
         self.protection = self.auth.required.map(|_| Protection::Names);
         self.opened_solid = ultrazip::is_solid_betlog(&path);
@@ -412,7 +412,11 @@ impl App {
                 job.device = self.device;
             }
             if action == Action::Extract {
-                job.include = self.extraction_paths();
+                let Some(paths) = self.extraction_paths() else {
+                    self.fail("No matching items to extract.");
+                    return;
+                };
+                job.include = paths;
             }
             let needs_password = match &self.protection {
                 Some(Protection::Names) => true,
@@ -469,11 +473,7 @@ impl App {
             progress,
             result: rx,
         });
-        let scope = if self.selected.is_empty() {
-            self.folder.parent()
-        } else {
-            self.folder.path.clone()
-        };
+        let scope = self.folder.path.clone();
         std::thread::spawn(move || {
             let result = if action == Action::Extract {
                 extraction::run(job, &scope)
@@ -587,14 +587,6 @@ impl App {
                         human(report.archive_bytes)
                     ),
                 };
-                if action == Action::List
-                    && !quick_extract
-                    && !self.loaded
-                    && let Some(archive) = &self.archive
-                    && Path::new(&self.destination) == ultrazip::extracted_path(archive)
-                {
-                    self.destination = extraction::suggest(archive, &report.entries);
-                }
                 if action != Action::Create {
                     self.update_listing(report.entries);
                 }

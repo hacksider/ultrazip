@@ -64,16 +64,10 @@ impl App {
             }
         } else if paths.len() == 1 && paths[0].is_file() {
             self.load(ctx, paths[0].clone());
-            if let Some(folder) = folder {
-                if command == Command::ExtractTo {
-                    // The Explorer menu explicitly promises a named subfolder.
-                    self.destination =
-                        ultrazip::extracted_path(&folder.join(paths[0].file_name().unwrap()))
-                            .display()
-                            .to_string();
-                } else if !self.set_folder(&folder) {
-                    return;
-                }
+            if let Some(folder) = folder
+                && !self.set_folder(&folder)
+            {
+                return;
             }
             if command == Command::ExtractTo {
                 // Authenticator archives prompt immediately, other readers
@@ -191,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn implicit_folders_extract_only_their_members_and_keep_their_paths() {
+    fn extracting_a_folder_keeps_it_but_extracting_inside_it_skips_the_parent() {
         use std::io::Write;
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("test.zip");
@@ -205,11 +199,13 @@ mod tests {
         let ctx = Context::default();
         let mut app = launch(None, &[&path]);
         assert_eq!(app.folder.len(), 3);
+        assert_eq!(Path::new(&app.destination), temp.path());
         app.selected.insert("資料".into());
         app.start(&ctx, Action::Extract);
         finish(&ctx, &mut app);
         assert!(!app.error, "{}", app.status);
         let output = app.completed.as_ref().unwrap();
+        assert_eq!(output, temp.path());
         assert!(output.join("資料/one").is_file());
         assert!(output.join("資料/more/two").is_file());
         assert!(!output.join("資料2").exists() && !output.join("one").exists());
@@ -220,15 +216,49 @@ mod tests {
         app.start(&ctx, Action::Extract);
         finish(&ctx, &mut app);
         let output = app.completed.as_ref().unwrap();
-        assert_eq!(
-            fs::read_to_string(output.join("資料/one")).unwrap(),
-            "資料/one"
-        );
-        assert!(!output.join("資料/more").exists());
+        assert_eq!(fs::read_to_string(output.join("one")).unwrap(), "資料/one");
+        assert!(!output.join("資料").exists() && !output.join("more").exists());
         assert_eq!(app.folder.path, "資料");
         app.load(&ctx, path);
         finish(&ctx, &mut app);
         assert!(app.folder.path.is_empty() && app.selected.is_empty());
+    }
+
+    #[test]
+    fn extract_all_uses_visible_names_without_an_archive_folder() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let archive = root.join("bundle.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        for name in ["first.txt", "second.txt", "photo.jpg"] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(name.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let ctx = Context::default();
+        let mut app = launch(None, &[&archive]);
+        app.start(&ctx, Action::Extract);
+        finish(&ctx, &mut app);
+        assert!(!app.error, "{}", app.status);
+        assert_eq!(app.completed.as_deref(), Some(root));
+        assert!(!root.join("bundle").exists());
+        for name in ["first.txt", "second.txt", "photo.jpg"] {
+            assert_eq!(fs::read_to_string(root.join(name)).unwrap(), name);
+            assert!(app.extracted_items.contains(&root.join(name)));
+        }
+        app.search = "NO-MATCH".into();
+        app.start(&ctx, Action::Extract);
+        assert!(app.error && app.running.is_none());
+        app.search = ".TXT".into();
+        app.start(&ctx, Action::Extract);
+        finish(&ctx, &mut app);
+        assert!(!app.error, "{}", app.status);
+        assert_eq!(app.extracted_items.len(), 2);
+        assert!(root.join("first (1).txt").is_file());
+        assert!(root.join("second (1).txt").is_file());
+        assert!(!root.join("photo (1).jpg").exists());
     }
 
     #[test]
@@ -340,14 +370,13 @@ mod tests {
         let open = drop(Command::Extract, &archive, temp.path());
         assert!(open.loaded && open.completed.is_none());
         assert_eq!(Path::new(&open.destination), temp.path());
-        let output = temp.path().join("source (1)");
-        fs::create_dir(&output).unwrap();
         let extract = drop(Command::ExtractTo, &archive, temp.path());
         assert_eq!(
-            fs::read(temp.path().join("source (1) (1)/source.txt")).unwrap(),
+            fs::read(temp.path().join("source (1).txt")).unwrap(),
             b"original"
         );
-        assert!(extract.completed.is_some());
+        assert_eq!(extract.completed.as_deref(), Some(temp.path()));
+        assert!(!temp.path().join("source (1)").exists());
         assert_eq!(fs::read(source).unwrap(), b"original");
     }
 
@@ -412,7 +441,10 @@ mod tests {
         let b = root.join("b #1.txt");
         fs::write(&a, "one").unwrap();
         fs::write(&b, "two").unwrap();
-        for cmd in [Command::Betlog, Command::Zip, Command::Rar, Command::Seven] {
+        for (index, cmd) in [Command::Betlog, Command::Zip, Command::Rar, Command::Seven]
+            .into_iter()
+            .enumerate()
+        {
             let format = cmd.archive_format().unwrap();
             let existing = root.join(format!("Work & 資料.{}", format.suffix()));
             fs::write(&existing, "keep").unwrap();
@@ -424,8 +456,16 @@ mod tests {
             let extracted = launch(Some(Command::ExtractTo), &[created]);
             assert!(!extracted.error, "{}", extracted.status);
             let folder = extracted.completed.unwrap();
-            assert_eq!(fs::read(folder.join("a.txt")).unwrap(), b"one");
-            assert_eq!(fs::read(folder.join("b #1.txt")).unwrap(), b"two");
+            assert_eq!(folder, root);
+            let n = index + 1;
+            assert_eq!(
+                fs::read(folder.join(format!("a ({n}).txt"))).unwrap(),
+                b"one"
+            );
+            assert_eq!(
+                fs::read(folder.join(format!("b #1 ({n}).txt"))).unwrap(),
+                b"two"
+            );
         }
     }
 
@@ -434,7 +474,10 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let file = temp.path().join("notes");
         fs::write(&file, "data").unwrap();
-        for filename in ["locked.zip", "locked.betlog", "locked.rar", "locked.7z"] {
+        for (index, filename) in ["locked.zip", "locked.betlog", "locked.rar", "locked.7z"]
+            .into_iter()
+            .enumerate()
+        {
             let archive = temp.path().join(filename);
             let mut create = Job::new(Action::Create, vec![file.clone()], Some(archive.clone()));
             create.password.push_str("temporary test password");
@@ -458,17 +501,16 @@ mod tests {
                 "{filename}: {}",
                 app.status
             );
-            assert!(!Path::new(&app.destination).exists());
+            let copy = temp.path().join(format!("notes ({})", index + 1));
+            assert!(!copy.exists());
             answer(&ctx, &mut app, "temporary test password", Key::Enter);
             assert!(
                 app.unlock.is_none() && !app.error,
                 "{filename}: {}",
                 app.status
             );
-            assert_eq!(
-                fs::read(app.completed.unwrap().join("notes")).unwrap(),
-                b"data"
-            );
+            assert_eq!(app.completed.as_deref(), Some(temp.path()));
+            assert_eq!(fs::read(copy).unwrap(), b"data");
             assert!(app.password.is_empty());
         }
     }
@@ -499,7 +541,7 @@ mod tests {
         assert!(ctx.memory(|m| m.has_focus(Id::new("unlock-password"))));
         answer(&ctx, &mut app, "cancelled", Key::Escape);
         assert!(app.unlock.is_none() && app.password.is_empty());
-        assert!(!Path::new(&app.destination).exists());
+        assert!(!temp.path().join("sample.txt").exists());
         app.start(&ctx, Action::List);
         answer(&ctx, &mut app, "", Key::Enter);
         assert!(app.unlock.is_some() && !app.loaded);
@@ -524,11 +566,10 @@ mod tests {
         assert!(app.unlock.is_none());
         finish(&ctx, &mut app);
         let output = app.completed.unwrap();
-        assert_eq!(
-            fs::read(output.join("documents/sample.txt")).unwrap(),
-            b"data"
-        );
-        assert!(!output.join("other.txt").exists());
+        assert_eq!(output, temp.path());
+        assert_eq!(fs::read(output.join("sample.txt")).unwrap(), b"data");
+        assert!(!output.join("other (1).txt").exists());
+        assert!(!output.join("documents (1)").exists());
         assert_eq!(app.folder.path, "documents");
     }
 
@@ -571,7 +612,7 @@ mod tests {
         assert!(app.contents.is_empty() && !app.loaded);
         app.start(&ctx, Action::Extract);
         assert_eq!(app.unlock.as_ref().unwrap().action, Action::Extract);
-        assert!(!Path::new(&app.destination).exists());
+        assert!(!temp.path().join("sample.txt").exists());
         answer(&ctx, &mut app, "test pass", Key::Enter);
         assert_eq!(
             fs::read(app.completed.unwrap().join("sample.txt")).unwrap(),
@@ -601,7 +642,7 @@ mod tests {
         answer(&ctx, &mut app, "test pass", Key::Enter);
         assert!(app.loaded && app.unlock.is_none() && app.password.is_empty());
         assert_eq!(app.contents.len(), 2);
-        assert!(!Path::new(&app.destination).exists());
+        assert!(!temp.path().join("a (1).txt").exists());
         app.start(&ctx, Action::Test);
         assert!(app.unlock.is_none());
         finish(&ctx, &mut app);

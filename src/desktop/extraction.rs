@@ -4,19 +4,13 @@ use super::*;
 use anyhow::{Context as _, Result, ensure};
 use std::{fs, io};
 
-pub(super) fn suggest(archive: &Path, entries: &[Entry]) -> String {
-    if let [item] = entries
-        && !item.directory
-        && !item.name.contains('/')
-        && let Some(parent) = archive.parent()
-    {
-        return if parent.as_os_str().is_empty() {
-            ".".into()
-        } else {
-            parent.display().to_string()
-        };
-    }
-    ultrazip::extracted_path(archive).display().to_string()
+pub(super) fn suggest(archive: &Path) -> String {
+    archive
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .display()
+        .to_string()
 }
 
 fn children(folder: &Path) -> io::Result<Vec<PathBuf>> {
@@ -76,19 +70,43 @@ pub(super) fn run(mut job: Job, scope: &str) -> Result<(Report, Vec<PathBuf>)> {
             .all(|p| matches!(p, std::path::Component::Normal(_))),
         "Invalid archive folder"
     );
-    if !folder.is_dir() {
+    let existing = folder.is_dir();
+    if !existing && scope.is_empty() {
         let report = job.run()?;
-        let items = children(&folder.join(scope)).unwrap_or_default();
+        let items = children(&folder).unwrap_or_default();
         return Ok((report, items));
     }
+    // For a typed new destination, publish just the current view as that
+    // directory. Its archive ancestors stay in the temporary tree.
+    let staging_parent = if existing {
+        &folder
+    } else {
+        ensure!(!folder.try_exists()?, "Choose a folder for extraction");
+        let parent = folder
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        fs::create_dir_all(parent)?;
+        parent
+    };
     let stage = tempfile::Builder::new()
         .prefix(".ultrazip-")
-        .tempdir_in(&folder)?;
+        .tempdir_in(staging_parent)?;
     let root = stage.path().join("contents");
     job.output = Some(root.clone());
     let progress = job.progress.clone();
     let mut report = job.run()?;
-    let sources = children(&root.join(scope))?;
+    let view = root.join(scope);
+    if !existing {
+        ensure!(!progress.cancelled(), "Operation cancelled");
+        tempfile::TempPath::try_from_path(view)?
+            .persist_noclobber(&folder)
+            .context("Cannot save the extracted files")?;
+        let items = children(&folder).unwrap_or_default();
+        report.output = Some(folder);
+        return Ok((report, items));
+    }
+    let sources = children(&view)?;
     let mut items = Vec::with_capacity(sources.len());
     for source in &sources {
         let result = if progress.cancelled() {

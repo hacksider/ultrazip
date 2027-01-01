@@ -53,6 +53,16 @@ impl Folder {
         self.directories.len() + self.files.len()
     }
 
+    pub fn matching<'a>(
+        &'a self,
+        contents: &'a [Entry],
+        filter: &str,
+    ) -> impl Iterator<Item = &'a Entry> {
+        (0..self.len())
+            .map(|i| self.item(contents, i))
+            .filter(move |entry| label(entry).to_lowercase().contains(filter))
+    }
+
     pub fn item<'a>(&'a self, contents: &'a [Entry], index: usize) -> &'a Entry {
         self.directories
             .get(index)
@@ -103,8 +113,26 @@ impl App {
         self.loaded = true;
     }
 
-    pub(super) fn extraction_paths(&self) -> HashSet<String> {
-        let mut implicit: HashSet<_> = self.selected.iter().map(String::as_str).collect();
+    pub(super) fn extraction_paths(&self) -> Option<HashSet<String>> {
+        // An empty include set means the entire archive to the engine. Never
+        // pass that for an empty view or a filter with no matches.
+        if self.loaded && self.folder.len() == 0 {
+            return None;
+        }
+        let mut implicit: HashSet<_> = if self.search.is_empty() {
+            self.selected.iter().map(String::as_str).collect()
+        } else {
+            let matches: HashSet<_> = self
+                .folder
+                .matching(&self.contents, &self.search.to_lowercase())
+                .filter(|entry| self.selected.is_empty() || self.selected.contains(&entry.name))
+                .map(|entry| entry.name.as_str())
+                .collect();
+            if matches.is_empty() {
+                return None;
+            }
+            matches
+        };
         if implicit.is_empty() && !self.folder.path.is_empty() {
             implicit.insert(self.folder.path.as_str());
         }
@@ -113,12 +141,12 @@ impl App {
         // directories into exact members; never turn a missing choice into
         // an empty include set (which would extract everything).
         if implicit.is_empty() {
-            return paths;
+            return Some(paths);
         }
         for entry in &self.contents {
             implicit.remove(entry.name.as_str());
             if implicit.is_empty() {
-                return paths;
+                return Some(paths);
             }
         }
         for entry in &self.contents {
@@ -132,6 +160,6 @@ impl App {
                 paths.insert(entry.name.clone());
             }
         }
-        paths
+        Some(paths)
     }
 }

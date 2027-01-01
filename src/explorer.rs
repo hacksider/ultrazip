@@ -1,6 +1,6 @@
 //! File Explorer and the desktop app share these commands and suggested names.
 //! Shell menu callbacks must never open an archive or probe for free filenames.
-use crate::{Format, format::extracted_stem};
+use crate::Format;
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
@@ -64,7 +64,7 @@ impl Command {
     pub fn title(self, first: &Path, directory: bool, multiple: bool) -> String {
         let text = match self {
             Self::Extract => return "Extract files…".into(),
-            Self::ExtractTo => format!("Extract to \"{}\\\"", menu_stem(&extracted_stem(first))),
+            Self::ExtractTo => return "Extract here".into(),
             Self::Add => return "Add to archive…".into(),
             _ => {
                 let format = self.archive_format().unwrap_or(Format::Betlog);
@@ -289,13 +289,10 @@ mod tests {
     fn labels_match_filenames_and_compound_extensions() {
         let title = |cmd: Command, path: &str| cmd.title(Path::new(path), false, false);
         assert_eq!(title(Command::Zip, "a&b.txt"), "Add to \"a&&b.zip\"");
-        assert_eq!(
-            title(Command::ExtractTo, "资料.TAR.GZ"),
-            "Extract to \"资料\\\""
-        );
+        assert_eq!(title(Command::ExtractTo, "资料.TAR.GZ"), "Extract here");
         assert_eq!(
             title(Command::ExtractTo, "data.part001.rar"),
-            "Extract to \"data\\\""
+            "Extract here"
         );
         assert_eq!(
             Command::Betlog.title(Path::new("tests.2026"), true, false),
